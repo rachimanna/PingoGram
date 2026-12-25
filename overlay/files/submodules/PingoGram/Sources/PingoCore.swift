@@ -1,0 +1,226 @@
+import Foundation
+import PingoCoreC
+
+/// The PingoGram features. The rules live in Rust (`core/`); this is a thin, thread-safe door to them.
+public final class PingoCore: @unchecked Sendable {
+    public enum Feature: UInt32, CaseIterable, Sendable {
+        case keepDeleted = 0
+        case wordFilter = 1
+        case chatLock = 2
+    }
+
+    public enum Tab: UInt32, CaseIterable, Sendable {
+        case contacts = 0
+        case calls = 1
+    }
+
+    /// Why a deleted message must disappear for real.
+    public struct DeletionFacts: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let secretChat = DeletionFacts(rawValue: 1)
+        public static let disappearing = DeletionFacts(rawValue: 2)
+        public static let deletedByMe = DeletionFacts(rawValue: 4)
+        public static let autoDelete = DeletionFacts(rawValue: 8)
+    }
+
+    /// Set once at launch, before anything reads it.
+    public private(set) nonisolated(unsafe) static var shared: PingoCore?
+
+    private let handle: OpaquePointer
+    private let saveQueue = DispatchQueue(label: "app.pingogram.save", qos: .utility)
+
+    /// The previous settings file was damaged and set aside; the app started with defaults.
+    public let recoveredFromDamage: Bool
+
+    public init?(path: String) {
+        var status: Int32 = 0
+        guard let handle = pingo_open(path, &status) else {
+            return nil
+        }
+        self.handle = handle
+        self.recoveredFromDamage = status == 2
+    }
+
+    deinit {
+        pingo_close(self.handle)
+    }
+
+    @discardableResult
+    public static func start(directory: String) -> PingoCore? {
+        if let shared = self.shared {
+            return shared
+        }
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        self.shared = PingoCore(path: directory + "/pingo.state")
+        return self.shared
+    }
+
+    private func save() {
+        self.saveQueue.async {
+            if !pingo_save(self.handle) {
+                NSLog("PingoGram: could not save settings")
+            }
+        }
+    }
+
+    /// Waits for pending saves, for the moment the app leaves the screen.
+    public func flush() {
+        self.saveQueue.sync {}
+    }
+
+    // MARK: Switches
+
+    public func isOn(_ feature: Feature) -> Bool {
+        return pingo_switch_get(self.handle, feature.rawValue)
+    }
+
+    public func set(_ feature: Feature, on: Bool) {
+        pingo_switch_set(self.handle, feature.rawValue, on)
+        self.save()
+    }
+
+    public var icon: UInt32 {
+        get { return pingo_icon_get(self.handle) }
+        set {
+            pingo_icon_set(self.handle, newValue)
+            self.save()
+        }
+    }
+
+    // MARK: Word filter
+
+    public var filterRules: [String] {
+        return (0 ..< pingo_filter_count(self.handle)).compactMap { index in
+            readText { pingo_filter_get(self.handle, index, $0, $1) }
+        }
+    }
+
+    public func addFilterRule(_ rule: String) -> Bool {
+        return self.changed(withBytes(rule) { pingo_filter_add(self.handle, $0, $1) })
+    }
+
+    public func removeFilterRule(at index: Int) -> Bool {
+        return self.changed(index >= 0 && pingo_filter_remove(self.handle, index))
+    }
+
+    public func hidesMessage(_ text: String) -> Bool {
+        return withBytes(text) { pingo_filter_hides(self.handle, $0, $1) }
+    }
+
+    // MARK: Quick replies
+
+    public var replies: [String] {
+        return (0 ..< pingo_reply_count(self.handle)).compactMap { index in
+            readText { pingo_reply_get(self.handle, index, $0, $1) }
+        }
+    }
+
+    public func addReply(_ text: String) -> Bool {
+        return self.changed(withBytes(text) { pingo_reply_add(self.handle, $0, $1) })
+    }
+
+    public func editReply(at index: Int, _ text: String) -> Bool {
+        return self.changed(index >= 0 && withBytes(text) { pingo_reply_edit(self.handle, index, $0, $1) })
+    }
+
+    public func removeReply(at index: Int) -> Bool {
+        return self.changed(index >= 0 && pingo_reply_remove(self.handle, index))
+    }
+
+    public func moveReply(from: Int, to: Int) -> Bool {
+        return self.changed(from >= 0 && to >= 0 && pingo_reply_move(self.handle, from, to))
+    }
+
+    // MARK: Deleted messages
+
+    public func shouldKeepDeleted(_ facts: DeletionFacts) -> Bool {
+        return pingo_deleted_should_keep(self.handle, facts.rawValue)
+    }
+
+    /// Returns an older message that no longer fits and has to be deleted for real.
+    public func markDeleted(peer: Int64, space: Int32, id: Int32, at time: Int32) -> (peer: Int64, space: Int32, id: Int32)? {
+        var old = PingoKey()
+        let full = pingo_deleted_mark(self.handle, peer, space, id, time, &old)
+        self.save()
+        return full ? (old.peer, old.space, old.id) : nil
+    }
+
+    public func deletionTime(peer: Int64, space: Int32, id: Int32) -> Int32? {
+        let time = pingo_deleted_time(self.handle, peer, space, id)
+        return time == 0 ? nil : time
+    }
+
+    public func forgetDeleted(peer: Int64, space: Int32, id: Int32) {
+        _ = self.changed(pingo_deleted_forget(self.handle, peer, space, id))
+    }
+
+    public func forgetDeleted(peer: Int64) {
+        pingo_deleted_forget_peer(self.handle, peer)
+        self.save()
+    }
+
+    // MARK: Chats behind Face ID
+
+    public func setLocked(_ locked: Bool, peer: Int64) {
+        pingo_lock_set(self.handle, peer, locked)
+        self.save()
+    }
+
+    public func isInLockList(peer: Int64) -> Bool {
+        return pingo_lock_contains(self.handle, peer)
+    }
+
+    public func isLocked(peer: Int64) -> Bool {
+        return pingo_lock_is_locked(self.handle, peer)
+    }
+
+    /// Only after Face ID agreed.
+    public func unlockChats() {
+        pingo_lock_unlock(self.handle)
+    }
+
+    public func relockChats() {
+        pingo_lock_relock(self.handle)
+    }
+
+    // MARK: Tabs
+
+    public func isHidden(_ tab: Tab) -> Bool {
+        return pingo_tab_hidden(self.handle, tab.rawValue)
+    }
+
+    public func setHidden(_ hidden: Bool, _ tab: Tab) {
+        pingo_tab_set_hidden(self.handle, tab.rawValue, hidden)
+        self.save()
+    }
+
+    private func changed(_ result: Bool) -> Bool {
+        if result {
+            self.save()
+        }
+        return result
+    }
+}
+
+private func withBytes(_ text: String, _ body: (UnsafePointer<UInt8>?, Int) -> Bool) -> Bool {
+    var text = text
+    return text.withUTF8 { body($0.baseAddress, $0.count) }
+}
+
+/// Reads a text whose size is only known after asking. Another thread may change it in between, hence the loop.
+private func readText(_ body: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> String? {
+    var size = 128
+    for _ in 0 ..< 4 {
+        var buffer = [UInt8](repeating: 0, count: size)
+        let needed = buffer.withUnsafeMutableBufferPointer { body($0.baseAddress, $0.count) }
+        if needed == 0 {
+            return nil
+        }
+        if needed <= size {
+            return String(decoding: buffer[..<needed], as: UTF8.self)
+        }
+        size = needed
+    }
+    return nil
+}

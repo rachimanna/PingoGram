@@ -1,0 +1,127 @@
+//! One small file with a version and a checksum. A damaged file is reported, never half-loaded.
+use crate::{deleted::Key, tabs::HiddenTabs, State};
+use std::{fs, io, io::Write, path::Path};
+
+const MAGIC: &[u8; 4] = b"PNGO";
+const VERSION: u32 = 1;
+
+fn checksum(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf2_9ce4_8422_2325, |h, x| (h ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3))
+}
+
+struct Reader<'a>(&'a [u8]);
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if n > self.0.len() {
+            return None;
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Some(a)
+    }
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+    fn i32(&mut self) -> Option<i32> {
+        self.u32().map(|v| v as i32)
+    }
+    fn i64(&mut self) -> Option<i64> {
+        Some(i64::from_le_bytes(self.take(8)?.try_into().ok()?))
+    }
+    fn text(&mut self) -> Option<&'a str> {
+        let n = self.u32()? as usize;
+        std::str::from_utf8(self.take(n)?).ok()
+    }
+}
+
+pub fn encode(s: &State) -> Vec<u8> {
+    let mut o = Vec::with_capacity(256 + s.deleted.len() * 20);
+    let u = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
+    o.extend_from_slice(MAGIC);
+    u(&mut o, VERSION);
+    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2);
+    u(&mut o, s.icon);
+    u(&mut o, s.tabs.bits());
+    for list in [s.filter.rules(), s.replies.items()] {
+        u(&mut o, list.len() as u32);
+        for t in list {
+            u(&mut o, t.len() as u32);
+            o.extend_from_slice(t.as_bytes());
+        }
+    }
+    u(&mut o, s.lock.chats().len() as u32);
+    for p in s.lock.chats() {
+        o.extend_from_slice(&p.to_le_bytes());
+    }
+    u(&mut o, s.deleted.len() as u32);
+    for (k, at) in s.deleted.iter() {
+        o.extend_from_slice(&k.peer.to_le_bytes());
+        u(&mut o, k.space as u32);
+        u(&mut o, k.id as u32);
+        u(&mut o, at as u32);
+    }
+    let c = checksum(&o);
+    o.extend_from_slice(&c.to_le_bytes());
+    o
+}
+
+pub fn decode(bytes: &[u8]) -> Option<State> {
+    let (body, sum) = bytes.split_at_checked(bytes.len().checked_sub(8)?)?;
+    if checksum(body) != u64::from_le_bytes(sum.try_into().ok()?) {
+        return None;
+    }
+    let mut r = Reader(body);
+    if r.take(4)? != MAGIC || r.u32()? != VERSION {
+        return None;
+    }
+    let mut s = State::default();
+    let f = r.u32()?;
+    (s.keep_deleted, s.filter_on, s.lock_on) = (f & 1 != 0, f & 2 != 0, f & 4 != 0);
+    s.icon = r.u32()?;
+    s.tabs = HiddenTabs::from_bits(r.u32()?);
+    for _ in 0..r.u32()? {
+        s.filter.add(r.text()?);
+    }
+    for _ in 0..r.u32()? {
+        s.replies.add(r.text()?);
+    }
+    for _ in 0..r.u32()? {
+        s.lock.set(r.i64()?, true);
+    }
+    for _ in 0..r.u32()? {
+        let key = Key { peer: r.i64()?, space: r.i32()?, id: r.i32()? };
+        s.deleted.mark(key, r.i32()?);
+    }
+    r.0.is_empty().then_some(s)
+}
+
+/// Written beside the real file and then swapped in, so a crash cannot leave half a file.
+pub fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let mut f = fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    fs::rename(&tmp, path)
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Loaded {
+    Fresh,
+    Ok(State),
+    /// The bad file was moved aside to `*.bad`.
+    Damaged,
+}
+
+pub fn load(path: &Path) -> io::Result<Loaded> {
+    match fs::read(path) {
+        Ok(b) => match decode(&b) {
+            Some(s) => Ok(Loaded::Ok(s)),
+            None => {
+                fs::rename(path, path.with_extension("bad"))?;
+                Ok(Loaded::Damaged)
+            }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Loaded::Fresh),
+        Err(e) => Err(e),
+    }
+}

@@ -1,0 +1,112 @@
+name: Build PingoGram
+
+on:
+  workflow_dispatch:
+    inputs:
+      attempt:
+        description: "Leave as is. Goes up by itself when a build needs more than one run."
+        default: "1"
+        required: true
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency: build
+
+env:
+  SOURCE: /Users/Shared/telegram-ios
+  OUTPUT: /Users/Shared/pingogram-output
+  CACHE: /Users/Shared/pingogram-cache
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the secrets are there
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          if [ -z "$TG_API_ID" ] || [ -z "$TG_API_HASH" ]; then
+            echo "::error::Add TG_API_ID and TG_API_HASH in Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+
+      - name: Test the Rust core
+        working-directory: core
+        run: cargo test --release
+
+      - name: Free disk space
+        run: |
+          df -h /System/Volumes/Data
+          xcrun simctl runtime delete all || true
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet || true
+          df -h /System/Volumes/Data
+
+      - name: Get Telegram
+        run: |
+          git clone --depth 1 --recurse-submodules --shallow-submodules --jobs 8 \
+            --branch "$(cat TELEGRAM_VERSION)" https://github.com/TelegramMessenger/Telegram-iOS.git "$SOURCE"
+          python3 overlay/apply.py "$SOURCE"
+
+      - name: Choose Xcode
+        run: |
+          VERSION=$(python3 -c 'import json,os; print(json.load(open(os.environ["SOURCE"] + "/versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_$VERSION.app/Contents/Developer"
+          xcodebuild -version
+
+      - name: Throwaway signing
+        run: python3 ci/signing.py "$OUTPUT/signing" --keychain "$RUNNER_TEMP/pingo.keychain-db"
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CACHE }}
+          key: bazel-${{ hashFiles('TELEGRAM_VERSION') }}-${{ github.run_id }}
+          restore-keys: bazel-${{ hashFiles('TELEGRAM_VERSION') }}-
+
+      - name: Build
+        id: build
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: python3 ci/build.py "$SOURCE" "$CACHE" "$OUTPUT" "$GITHUB_RUN_NUMBER" 290
+
+      - name: Disk after the build
+        if: always()
+        run: df -h /System/Volumes/Data; du -sh "$CACHE" || true
+
+      - uses: actions/cache/save@v4
+        if: always() && steps.build.outputs.state != ''
+        with:
+          path: ${{ env.CACHE }}
+          key: bazel-${{ hashFiles('TELEGRAM_VERSION') }}-${{ github.run_id }}
+
+      - name: Continue in a new run
+        if: steps.build.outputs.state == 'unfinished'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ inputs.attempt }}
+        run: |
+          if [ "$ATTEMPT" -ge 4 ]; then
+            echo "::error::Not finished after $ATTEMPT runs"
+            exit 1
+          fi
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT + 1))
+
+      - name: Pack
+        if: steps.build.outputs.state == 'done'
+        run: python3 ci/package.py "$OUTPUT/telegram/Telegram.ipa" "$OUTPUT/release" "$GITHUB_REPOSITORY" "build-$GITHUB_RUN_NUMBER"
+
+      - name: Publish
+        if: steps.build.outputs.state == 'done'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" "$OUTPUT"/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "PingoGram $GITHUB_RUN_NUMBER" --notes "Based on Telegram $(cat TELEGRAM_VERSION)."

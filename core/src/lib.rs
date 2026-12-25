@@ -1,0 +1,40 @@
+//! PingoGram feature logic. Swift draws, Rust decides.
+#![deny(unsafe_op_in_unsafe_fn)]
+pub mod deleted;
+pub mod ffi;
+pub mod filter;
+pub mod lock;
+pub mod pet;
+pub mod replies;
+pub mod store;
+pub mod tabs;
+
+use deleted::DeletedLog;
+use filter::WordFilter;
+use lock::ChatLock;
+use replies::QuickReplies;
+use tabs::HiddenTabs;
+
+/// Everything the PingoGram settings page can change, plus what it has to remember.
+#[derive(Default, Debug, PartialEq)]
+pub struct State {
+    /// Off until the user turns it on.
+    pub keep_deleted: bool,
+    pub filter_on: bool,
+    pub lock_on: bool,
+    pub icon: u32,
+    pub filter: WordFilter,
+    pub replies: QuickReplies,
+    pub deleted: DeletedLog,
+    pub lock: ChatLock,
+    pub tabs: HiddenTabs,
+}
+
+impl State {
+    pub fn hides_message(&self, text: &str) -> bool {
+        self.filter_on && self.filter.matches(text)
+    }
+    pub fn chat_is_locked(&self, peer: i64) -> bool {
+        self.lock_on && self.lock.is_locked(peer)
+    }
+}
