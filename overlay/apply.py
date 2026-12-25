@@ -12,6 +12,12 @@ ROOT = pathlib.Path(__file__).resolve().parent
 APP = "submodules/TelegramUI/Sources/AppDelegate.swift"
 BUILD = "Telegram/BUILD"
 AUTH = "submodules/LocalAuth/Sources/LocalAuth.swift"
+PROFILE = "submodules/TelegramUI/Components/PeerInfo/"
+ROOT_TABS = "submodules/TelegramUI/Sources/TelegramRootController.swift"
+CHAT_MENU = "submodules/ChatListUI/Sources/ChatContextMenus.swift"
+HISTORY = "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift"
+REPLAY = "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift"
+STATUS = "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/"
 
 # (file, old text, new text, how many times the old text occurs)
 EDITS = [
@@ -49,9 +55,96 @@ EDITS = [
     (APP, "        }, requestSiriAuthorization: { completion in\n            if #available(iOS 10, *) {", "        }, requestSiriAuthorization: { completion in\n            if buildConfig.isSiriEnabled {", 1),
 
     # --- Rust core
-    ("submodules/TelegramUI/BUILD", "        \"//submodules/BuildConfig:BuildConfig\",\n", "        \"//submodules/BuildConfig:BuildConfig\",\n        \"//submodules/PingoGram:PingoGram\",\n", 1),
+    ("submodules/TelegramUI/BUILD", "        \"//submodules/BuildConfig:BuildConfig\",\n", "        \"//submodules/BuildConfig:BuildConfig\",\n        \"//submodules/PingoGram:PingoGram\",\n        \"//submodules/PingoGramUI:PingoGramUI\",\n", 1),
     (APP, "import BuildConfig\n", "import BuildConfig\nimport PingoGram\n", 1),
     (APP, "        guard let appGroupUrl = maybeAppGroupUrl else {", "        PingoCore.start(directory: NSHomeDirectory() + \"/Library/Application Support/PingoGram-settings\")\n\n        guard let appGroupUrl = maybeAppGroupUrl else {", 1),
+
+    # --- The PingoGram page in Settings, both the old and the new version of Settings
+    (PROFILE + "PeerInfoScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n", 1),
+    (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreen.swift", "    case passwordSetup\n    case dataAndStorage\n", "    case passwordSetup\n    case pingo\n    case dataAndStorage\n", 1),
+    (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift", "import UndoUI\n", "import UndoUI\nimport PingoGramUI\n", 1),
+    (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift", "        case .dataAndStorage:\n", "        case .pingo:\n            push(pingoSettingsController(context: self.context))\n        case .dataAndStorage:\n", 1),
+    (PROFILE + "PeerInfoScreen/Sources/PeerInfoSettingsItems.swift", "import PeerInfoData\n", "import PeerInfoData\nimport PingoGramUI\n", 1),
+    (PROFILE + "PeerInfoScreen/Sources/PeerInfoSettingsItems.swift", "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning",
+     "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 1000, text: \"PingoGram\", icon: pingoSettingsIcon, action: {\n        interaction.openSettings(.pingo)\n    }))\n    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning", 1),
+    (PROFILE + "ProfileScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n", 1),
+    (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "import SettingsModel\n", "import SettingsModel\nimport PingoGramUI\n", 1),
+    (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "    case passwordSetup\n    case dataAndStorage\n", "    case passwordSetup\n    case pingo\n    case dataAndStorage\n", 1),
+    (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "        case .dataAndStorage:\n", "        case .pingo:\n            self.trimPush(pingoSettingsController(context: context))\n        case .dataAndStorage:\n", 1),
+    (PROFILE + "ProfileScreen/Sources/Settings/SettingsRowViews.swift", "import DeviceAccess\n", "import DeviceAccess\nimport PingoGramUI\n", 1),
+    (PROFILE + "ProfileScreen/Sources/Settings/SettingsRowViews.swift", "                case let .notifications(warning):\n",
+     "                case let .notifications(warning):\n                    cardRows.append(disclosure(\"pingo\", icon: pingoSettingsIcon, title: \"PingoGram\", destination: .pingo))\n", 1),
+
+    # --- Hidden tabs
+    (ROOT_TABS, "import NewsScreen\n", "import NewsScreen\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (ROOT_TABS, "    private var permissionsDisposable: Disposable?\n", "    private var pingoTabs = (calls: false, news: false)\n    private var permissionsDisposable: Disposable?\n", 1),
+    (ROOT_TABS, "        let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)\n",
+     "        self.pingoTabs = (showCallsTab, showNewsTab)\n        NotificationCenter.default.addObserver(self, selector: #selector(self.pingoUpdateTabs), name: pingoTabsChanged, object: nil)\n        NotificationCenter.default.addObserver(self, selector: #selector(self.pingoRelock), name: UIApplication.didEnterBackgroundNotification, object: nil)\n        let tabBarController = TabBarControllerImpl(theme: self.presentationData.theme, strings: self.presentationData.strings)\n", 1),
+    (ROOT_TABS, "        if !showNewsTab {\n            controllers.append(contactsController)", "        if !showNewsTab && PingoCore.shared?.isHidden(.contacts) != true {\n            controllers.append(contactsController)", 1),
+    (ROOT_TABS, "        if showCallsTab {\n            controllers.append(callListController)", "        if showCallsTab && PingoCore.shared?.isHidden(.calls) != true {\n            controllers.append(callListController)", 1),
+    (ROOT_TABS, "        guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {\n            return\n        }\n        var controllers: [ViewController] = []\n        if !showNewsTab {",
+     "        self.pingoTabs = (showCallsTab, showNewsTab)\n        guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {\n            return\n        }\n        var controllers: [ViewController] = []\n        if !showNewsTab && PingoCore.shared?.isHidden(.contacts) != true {", 1),
+    (ROOT_TABS, "        if showCallsTab {\n            controllers.append(self.callListController!)", "        if showCallsTab && PingoCore.shared?.isHidden(.calls) != true {\n            controllers.append(self.callListController!)", 1),
+    (ROOT_TABS, "    public func openChatsController(activateSearch: Bool,", """    @objc private func pingoUpdateTabs() {
+        self.updateRootControllers(showCallsTab: self.pingoTabs.calls, showNewsTab: self.pingoTabs.news)
+    }
+
+    /// The app left the screen: chats behind Face ID close again, an open one included.
+    @objc private func pingoRelock() {
+        PingoCore.shared?.relockChats()
+        PingoCore.shared?.flush()
+        let showsLockedChat = self.viewControllers.contains(where: { controller in
+            guard let peerId = (controller as? ChatController)?.chatLocation.peerId else {
+                return false
+            }
+            return PingoCore.shared?.isLocked(peer: peerId.toInt64()) == true
+        })
+        if showsLockedChat {
+            self.popToRoot(animated: false)
+        }
+    }
+
+    public func openChatsController(activateSearch: Bool,""", 1),
+
+    # --- Chats behind Face ID
+    ("submodules/TelegramUI/Sources/NavigateToChatController.swift", "public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParams) {\n",
+     "public func navigateToChatControllerImpl(_ params: NavigateToChatControllerParams) {\n    if pingoHoldsChat(params) {\n        return\n    }\n", 1),
+    ("submodules/ChatListUI/BUILD", "        \"//submodules/UndoUI:UndoUI\",\n", "        \"//submodules/UndoUI:UndoUI\",\n        \"//submodules/PingoGram:PingoGram\",\n", 1),
+    (CHAT_MENU, "import NotificationPeerExceptionController\n", "import NotificationPeerExceptionController\nimport PingoGram\n", 1),
+    (CHAT_MENU, "                            if !isSavedMessages {\n                                let isMuted = chatContextMenuPeerIsMuted(", """                            if let core = PingoCore.shared, core.isOn(.chatLock) {
+                                let peer = peerId.toInt64(), isLocked = core.isInLockList(peer: peer)
+                                items.append(.action(ContextMenuActionItem(text: isLocked ? "Убрать Face ID" : "Закрыть под Face ID", icon: { theme in UIImage(systemName: isLocked ? "lock.open" : "lock")?.withTintColor(theme.contextMenu.primaryColor, renderingMode: .alwaysOriginal) }, action: { _, f in
+                                    f(.default)
+                                    guard isLocked else {
+                                        core.setLocked(true, peer: peer)
+                                        return
+                                    }
+                                    PingoFaceID.ask("Убрать защиту с чата") { answer in
+                                        if answer == .allowed {
+                                            core.setLocked(false, peer: peer)
+                                        }
+                                    }
+                                })))
+                            }
+
+                            if !isSavedMessages {
+                                let isMuted = chatContextMenuPeerIsMuted(""", 1),
+
+    # --- Word filter
+    (HISTORY, "import TelegramStringFormatting\n", "import TelegramStringFormatting\nimport PingoGram\n", 1),
+    (HISTORY, "        if pendingRemovedMessages.contains(message.id) {\n            continue\n        }\n",
+     "        if pendingRemovedMessages.contains(message.id) {\n            continue\n        }\n\n        if message.flags.contains(.Incoming), !message.text.isEmpty, PingoCore.shared?.hidesMessage(message.text) == true {\n            continue loop\n        }\n", 1),
+
+    # --- Deleted messages
+    (APP, "        guard let appGroupUrl = maybeAppGroupUrl else {", "        pingoConnect()\n        guard let appGroupUrl = maybeAppGroupUrl else {", 1),
+    (REPLAY, "    func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {\n",
+     "    func applyDeleteMessagesWithGlobalIds(_ requestedIds: [Int32]) {\n        let pingoKept = Set(self.pingoKeep(transaction.messageIdsForGlobalIds(requestedIds)).map { $0.id })\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
+    (REPLAY, "    func applyDeleteMessages(_ ids: [MessageId]) {\n",
+     "    func applyDeleteMessages(_ requestedIds: [MessageId]) {\n        let pingoKept = self.pingoKeep(requestedIds)\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
+    (STATUS + "BUILD", "    deps = [\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", "    deps = [\n        \"//submodules/PingoGram\",\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", 1),
+    (STATUS + "Sources/StringForMessageTimestampStatus.swift", "import AccountContext\n", "import AccountContext\nimport PingoGram\n", 1),
+    (STATUS + "Sources/StringForMessageTimestampStatus.swift", "    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n",
+     "    if PingoCore.shared?.deletionTime(peer: message.id.peerId.toInt64(), space: message.id.namespace, id: message.id.id) != nil {\n        dateText = \"\\u{2744}\\u{FE0E} удалено \\(dateText)\"\n    }\n\n    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n", 1),
 ]
 
 APPEND = {

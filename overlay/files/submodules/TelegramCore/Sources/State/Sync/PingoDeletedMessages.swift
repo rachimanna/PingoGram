@@ -1,0 +1,51 @@
+import Foundation
+import Postbox
+
+/// How PingoGram decides about a message somebody else deleted. The app fills this in at launch: this framework does not
+/// link PingoGram itself, which would give it a second copy of the settings.
+public struct PingoDeletedMessages {
+    /// Whether to keep a message with these properties.
+    public let shouldKeep: (_ isSecretChat: Bool, _ isDisappearing: Bool, _ isMine: Bool, _ isAutoDelete: Bool) -> Bool
+    /// Writes down that it was deleted. Returns an older message that has to go to make room.
+    public let mark: (_ peer: Int64, _ namespace: Int32, _ id: Int32, _ time: Int32) -> (peer: Int64, namespace: Int32, id: Int32)?
+
+    public init(
+        shouldKeep: @escaping (Bool, Bool, Bool, Bool) -> Bool,
+        mark: @escaping (Int64, Int32, Int32, Int32) -> (peer: Int64, namespace: Int32, id: Int32)?
+    ) {
+        self.shouldKeep = shouldKeep
+        self.mark = mark
+    }
+
+    public nonisolated(unsafe) static var current: PingoDeletedMessages?
+}
+
+extension ReplayContext {
+    /// The messages out of `ids` that stay in the chat, now marked as deleted.
+    func pingoKeep(_ ids: [MessageId]) -> Set<MessageId> {
+        guard let rules = PingoDeletedMessages.current else {
+            return []
+        }
+        var kept = Set<MessageId>()
+        for id in ids {
+            guard id.namespace == Namespaces.Message.Cloud, let message = transaction.getMessage(id), !message.media.contains(where: { $0 is TelegramMediaAction }) else {
+                continue
+            }
+            let isMine = !message.flags.contains(.Incoming)
+            let isAutoDelete = message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute })
+            let isDisappearing = message.attributes.contains(where: { $0 is AutoclearTimeoutMessageAttribute })
+            guard rules.shouldKeep(id.peerId.namespace == Namespaces.Peer.SecretChat, isDisappearing, isMine, isAutoDelete) else {
+                continue
+            }
+            kept.insert(id)
+            if let old = rules.mark(id.peerId.toInt64(), id.namespace, id.id, Int32(Date().timeIntervalSince1970)) {
+                _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: [MessageId(peerId: PeerId(old.peer), namespace: old.namespace, id: old.id)])
+            }
+            // Stored again unchanged: an open chat then redraws it with the mark.
+            transaction.updateMessage(id, update: { currentMessage in
+                return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: currentMessage.tags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: currentMessage.forwardInfo.flatMap(StoreMessageForwardInfo.init), authorId: currentMessage.author?.id, text: currentMessage.text, attributes: currentMessage.attributes, media: currentMessage.media))
+            })
+        }
+        return kept
+    }
+}

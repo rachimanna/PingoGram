@@ -1,0 +1,124 @@
+import Foundation
+import UIKit
+import AsyncDisplayKit
+import Display
+import SwiftSignalKit
+import AccountContext
+import TelegramPresentationData
+import AppBundle
+import PingoGram
+
+/// The icon of the PingoGram row in Settings.
+public let pingoSettingsIcon: UIImage? = getAppBundle().path(forResource: "pingo-row@3x", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
+
+/// Posted on the main thread when tabs were hidden or shown.
+public let pingoTabsChanged = Notification.Name("PingoTabsChanged")
+
+public func pingoSettingsController(context: AccountContext) -> ViewController {
+    PingoAssets.url = { name, type in
+        return getAppBundle().path(forResource: name, ofType: type).map { URL(fileURLWithPath: $0) }
+    }
+    return PingoScreen(context: context, kind: .settings)
+}
+
+private final class PingoScreen: ViewController {
+    enum Kind {
+        case settings
+        case list(PingoListPage.Kind)
+    }
+
+    private let context: AccountContext
+    private let kind: Kind
+    private var page: PingoPage?
+    private var isDark: Bool
+    private var presentationDataDisposable: Disposable?
+
+    init(context: AccountContext, kind: Kind) {
+        self.context = context
+        self.kind = kind
+        self.isDark = context.sharedContext.currentPresentationData.with { $0 }.theme.overallDarkAppearance
+
+        super.init(navigationBarPresentationData: nil)
+
+        self.statusBar.statusBarStyle = self.isDark ? .White : .Black
+        self.presentationDataDisposable = (context.sharedContext.presentationData
+        |> deliverOnMainQueue).start(next: { [weak self] presentationData in
+            guard let self, self.isDark != presentationData.theme.overallDarkAppearance else {
+                return
+            }
+            self.isDark = presentationData.theme.overallDarkAppearance
+            self.statusBar.statusBarStyle = self.isDark ? .White : .Black
+            self.page?.setDark(self.isDark)
+        })
+    }
+
+    required init(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        self.presentationDataDisposable?.dispose()
+    }
+
+    override func loadDisplayNode() {
+        self.displayNode = ASDisplayNode()
+        if let core = PingoCore.shared {
+            let page: PingoPage
+            switch self.kind {
+            case .settings:
+                let settings = PingoSettingsPage(core: core, isDark: self.isDark)
+                // Dragging Pingo sideways must not swipe the page away.
+                settings.pet.touchView.disablesInteractiveTransitionGestureRecognizer = true
+                settings.open = { [weak self] destination in
+                    guard let self, let navigationController = self.navigationController as? NavigationController else {
+                        return
+                    }
+                    let kind: PingoListPage.Kind
+                    switch destination {
+                    case .filterWords:
+                        kind = .filterWords
+                    case .replies:
+                        kind = .replies
+                    }
+                    navigationController.pushViewController(PingoScreen(context: self.context, kind: .list(kind)))
+                }
+                settings.tabsChanged = {
+                    NotificationCenter.default.post(name: pingoTabsChanged, object: nil)
+                }
+                page = settings
+            case let .list(kind):
+                page = PingoListPage(core: core, kind: kind, isDark: self.isDark)
+            }
+            page.onBack = { [weak self] in
+                self?.dismiss()
+            }
+            self.page = page
+            self.displayNode.view.addSubview(page)
+        }
+        self.displayNodeDidLoad()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.page?.setVisible(true)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.page?.setVisible(false)
+    }
+
+    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        guard let page = self.page else {
+            return
+        }
+        page.frame = CGRect(origin: .zero, size: layout.size)
+        page.update(size: layout.size, insets: UIEdgeInsets(
+            top: layout.statusBarHeight ?? layout.intrinsicInsets.top,
+            left: layout.safeInsets.left,
+            bottom: max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0.0),
+            right: layout.safeInsets.right
+        ))
+    }
+}
