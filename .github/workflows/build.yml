@@ -1,6 +1,8 @@
 name: Build PingoGram
 
 on:
+  push:
+    tags: ["start-*"]
   workflow_dispatch:
     inputs:
       attempt:
@@ -91,7 +93,7 @@ jobs:
         if: steps.build.outputs.state == 'unfinished'
         env:
           GH_TOKEN: ${{ github.token }}
-          ATTEMPT: ${{ inputs.attempt }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
         run: |
           if [ "$ATTEMPT" -ge 4 ]; then
             echo "::error::Not finished after $ATTEMPT runs"
