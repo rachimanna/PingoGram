@@ -116,6 +116,7 @@ enum PingoVoiceMe {
         let data = numbers.withUnsafeBytes { Data($0) }
         DispatchQueue.global(qos: .utility).async {
             do {
+                try FileManager.default.createDirectory(at: self.file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try data.write(to: self.file, options: .atomic)
             } catch {
                 NSLog("PingoGram: could not keep how the user sounds, \(error)")

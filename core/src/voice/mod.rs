@@ -302,7 +302,9 @@ impl Voice {
         }
         // The first piece waits a little, so the next ones can be a little late.
         if !self.playing && self.made.len() >= out.len() {
-            if self.waited >= self.reserve { self.playing = true; self.waited = 0 } else { self.waited += out.len() }
+            // After a hitch the wait is already behind.
+            let enough = if self.hitches == 0 { self.reserve } else { (self.rate * 0.01) as usize };
+            if self.waited >= enough { self.playing = true; self.waited = 0 } else { self.waited += out.len() }
         }
         // After a hitch the talk would stay behind for good: quiet moments are cut out until it caught up.
         let piece = self.network.as_ref().map_or(self.rate * 0.02, |n| (n.pace.new * HOP) as f64 / RATE as f64 * self.rate) as usize;
@@ -315,9 +317,10 @@ impl Voice {
         }
         // The sound did not come in time: it dies away instead of cracking, and from now on more is kept ready.
         for o in &mut out[n..] { self.tail *= 0.98; *o = self.tail as i16 }
-        if self.playing && n < out.len() {
-            self.playing = false; self.fade = 0.0; self.hitches += 1;
-            if self.network.is_some() { self.reserve = (self.reserve + (self.rate * 0.015) as usize).min((self.rate * 0.12) as usize) }
+        if self.playing && n < out.len() { self.playing = false; self.fade = 0.0; self.hitches += 1 }
+        // As late as it was once it may be again.
+        if self.hitches > 0 && !self.playing && self.network.is_some() {
+            self.reserve = (self.reserve + out.len() - n).min((self.rate * 0.15) as usize);
         }
         out.len()
     }

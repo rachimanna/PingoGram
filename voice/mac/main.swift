@@ -7,6 +7,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 PingoVoiceNet.shared.folder = folder
 let home = NSTemporaryDirectory() + "pingo-\(getpid())"
+try? FileManager.default.createDirectory(atPath: NSHomeDirectory() + "/Library/Application Support/PingoGram-settings", withIntermediateDirectories: true)
 guard let core = PingoCore.start(directory: home) else { fatalError("no core") }
 
 func check(_ isRight: Bool, _ words: String) {
@@ -66,7 +67,7 @@ for voice in [PingoVoice.alina, .malysh, .dedushka, .monstr, .racia] {
 }
 
 PingoVoice.choose(.alina)
-var silent = 0, pauses = 0, piece = [Int16](repeating: 0, count: 480)
+var pattern = "", silent = 0, pauses = 0, piece = [Int16](repeating: 0, count: 480)
 let clock = Date()
 for i in 0 ..< 700 {
     let at = (i * 480) % (sound.count - 480)
@@ -74,8 +75,10 @@ for i in 0 ..< 700 {
     if i > 200 && piece.allSatisfy({ $0 == 0 }) { pauses += 1 }
     PingoVoiceCall.filter(&piece, 480, 48000)
     if i > 200 && piece.allSatisfy({ $0 == 0 }) { silent += 1 }
+    pattern += piece.allSatisfy({ abs($0) < 30 }) ? "_" : "#"
     Thread.sleep(until: clock.addingTimeInterval(Double(i + 1) / 100))
 }
+print(pattern)
 // The sound has pauses of its own; the changed voice may add only a few.
 check(silent < pauses + 15 && silent < 450, "call: \(silent) silent pieces of 500, \(pauses) of them pauses, networks \(PingoVoiceNet.shared.state)")
 
