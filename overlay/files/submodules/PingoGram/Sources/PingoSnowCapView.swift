@@ -20,14 +20,14 @@ public final class PingoSnowCapView: UIView {
     /// Around the bubble's top edge in every picture.
     private static let margin: CGFloat = 4, above: CGFloat = 13, height: CGFloat = 36
     private static let outlines = NSCache<UIImage, Outline>()
-    private static let pictures = NSCache<NSString, UIImage>()
     private static let marks = NSCache<UIColor, UIImage>()
+    /// Unpacked pictures. The system empties this by itself when memory runs low.
+    private static let pictures = NSCache<NSString, CGImage>()
     /// Messages whose snowfall was already shown, so scrolling back does not play it again.
     private nonisolated(unsafe) static var played = Set<String>()
+    private nonisolated(unsafe) static var lastFalls: [CFTimeInterval] = []
 
-    /// Gets the small squeeze the whole bubble makes when the snow lands on it.
-    public var squeeze: ((CAAnimation) -> Void)?
-
+    private var drawn: (size: CGSize, shape: UIImage)?
     private let cap = CALayer()
     private let parts = [CALayer(), CALayer(), CALayer()]
 
@@ -44,6 +44,18 @@ public final class PingoSnowCapView: UIView {
 
     /// `shape` is the bubble's own outline, one point larger than `size` on each side.
     public func update(size: CGSize, shape: UIImage, isDark: Bool, message: String, deletedAt: Int32) {
+        // Telegram lays a bubble out again and again; nearly always nothing changed.
+        if self.drawn?.size != size || self.drawn?.shape !== shape {
+            self.drawn = (size, shape)
+            self.draw(size: size, shape: shape)
+        }
+        let age = Date().timeIntervalSince1970 - Double(deletedAt)
+        if age < 4, !self.cap.isHidden, PingoSnowCapView.played.insert(message).inserted, !UIAccessibility.isReduceMotionEnabled {
+            self.settle(width: size.width, isDark: isDark)
+        }
+    }
+
+    private func draw(size: CGSize, shape: UIImage) {
         self.frame = CGRect(origin: .zero, size: size)
         let outline = PingoSnowCapView.outline(of: shape)
         let width = size.width - outline.left - outline.right
@@ -64,28 +76,36 @@ public final class PingoSnowCapView: UIView {
                 (end + middle, end, whole - end, end, outline.tightRight),
             ]
             for (part, place) in zip(self.parts, places) {
-                part.contents = PingoSnowCapView.picture(drawn, tight: place.tight)?.cgImage
+                self.fill(part, PingoSnowCapView.name(drawn, tight: place.tight))
                 part.contentsRect = CGRect(x: place.from / whole, y: 0, width: place.take / whole, height: 1)
                 part.frame = CGRect(x: place.x, y: 0, width: place.width, height: PingoSnowCapView.height)
             }
         }
+    }
 
-        let age = Date().timeIntervalSince1970 - Double(deletedAt)
-        if age < 4, PingoSnowCapView.played.insert(message).inserted, !UIAccessibility.isReduceMotionEnabled {
-            self.settle(size: size, isDark: isDark)
+    private static func name(_ width: CGFloat, tight: Bool) -> String {
+        return "pingo-cap-\(Int(width))-\(tight ? 8 : 16)@3x"
+    }
+
+    /// Unpacked away from the main thread, so even the first deleted message holds nothing up.
+    private static func picture(_ name: String, _ done: @escaping (CGImage) -> Void) {
+        if let ready = self.pictures.object(forKey: name as NSString) {
+            return done(ready)
+        }
+        PingoAssets.load(name, "png") { picture in
+            self.pictures.setObject(picture, forKey: name as NSString)
+            done(picture)
         }
     }
 
-    private static func picture(_ width: CGFloat, tight: Bool) -> UIImage? {
-        let name = "pingo-cap-\(Int(width))-\(tight ? 8 : 16)@3x"
-        if let ready = self.pictures.object(forKey: name as NSString) {
-            return ready
+    private func fill(_ part: CALayer, _ name: String) {
+        part.name = name
+        PingoSnowCapView.picture(name) { picture in
+            // The bubble may have changed its width while the picture was loading.
+            if part.name == name {
+                withoutAnimation { part.contents = picture }
+            }
         }
-        guard let picture = PingoAssets.image(name, "png") else {
-            return nil
-        }
-        self.pictures.setObject(picture, forKey: name as NSString)
-        return picture
     }
 
     /// Reads the outline from the picture itself: the tail's side and the corners change with the message's
@@ -121,7 +141,7 @@ public final class PingoSnowCapView: UIView {
         return outline
     }
 
-    private func settle(size: CGSize, isDark: Bool) {
+    private func settle(width: CGFloat, isDark: Bool) {
         let appear = CABasicAnimation(keyPath: "opacity")
         appear.fromValue = 0
         appear.toValue = 1
@@ -133,44 +153,55 @@ public final class PingoSnowCapView: UIView {
         group.duration = 0.9
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         self.cap.add(group, forKey: "settle")
-        let nip = CAKeyframeAnimation(keyPath: "transform.scale")
-        nip.values = [1, 0.982, 1]
-        nip.keyTimes = [0, 0.4, 1]
-        nip.duration = 0.5
-        self.squeeze?(nip)
-        PingoAssets.load("pingo-snow-\(isDark ? "dark" : "light")", "png") { [weak self] sheet in
-            guard let self else {
-                return
-            }
-            let now = CACurrentMediaTime()
-            for i in 0 ..< 12 {
-                let flake = CALayer(), side = CGFloat.random(in: 7 ... 12)
-                flake.contents = sheet.cropping(to: CGRect(x: (i % 6) * sheet.height, y: 0, width: sheet.height, height: sheet.height))
-                flake.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-                let from = CGPoint(x: .random(in: 0 ... max(1, size.width)), y: .random(in: -70 ... -34))
-                flake.position = from
-                flake.opacity = 0
-                self.layer.addSublayer(flake)
-                let fall = CABasicAnimation(keyPath: "position")
-                fall.fromValue = NSValue(cgPoint: from)
-                fall.toValue = NSValue(cgPoint: CGPoint(x: from.x + .random(in: -12 ... 12), y: .random(in: -4 ... 1)))
-                let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-                turn.fromValue = 0
-                turn.toValue = 2.6
-                let fade = CAKeyframeAnimation(keyPath: "opacity")
-                fade.values = [0, 1, 0]
-                fade.keyTimes = [0, 0.25, 1]
-                let group = CAAnimationGroup()
-                group.animations = [fall, turn, fade]
-                group.duration = .random(in: 0.9 ... 1.6)
-                group.beginTime = now + .random(in: 0 ... 0.6)
-                group.fillMode = .backwards
-                CATransaction.begin()
-                CATransaction.setCompletionBlock { flake.removeFromSuperlayer() }
-                flake.add(group, forKey: "fall")
-                CATransaction.commit()
+
+        // When a whole chat is deleted, only the first three bubbles get falling flakes.
+        let now = CACurrentMediaTime()
+        PingoSnowCapView.lastFalls.removeAll { now - $0 > 1.5 }
+        guard PingoSnowCapView.lastFalls.count < 3 else {
+            return
+        }
+        PingoSnowCapView.lastFalls.append(now)
+        // After this layout pass, so the two do not share one frame.
+        DispatchQueue.main.async { [weak self] in
+            PingoSnowCapView.picture("pingo-snow-\(isDark ? "dark" : "light")") { sheet in
+                self?.fall(sheet, width: width)
             }
         }
+    }
+
+    /// Eight crystals out of one picture, all removed together.
+    private func fall(_ sheet: CGImage, width: CGFloat) {
+        let flakes = CALayer(), now = CACurrentMediaTime()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { flakes.removeFromSuperlayer() }
+        for i in 0 ..< 8 {
+            let flake = CALayer(), side = CGFloat.random(in: 7 ... 12)
+            flake.contents = sheet
+            flake.contentsRect = CGRect(x: CGFloat(i % 6) / 6, y: 0, width: 1.0 / 6, height: 1)
+            flake.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            let from = CGPoint(x: .random(in: 0 ... max(1, width)), y: .random(in: -70 ... -34))
+            flake.position = from
+            flake.opacity = 0
+            flakes.addSublayer(flake)
+            let fall = CABasicAnimation(keyPath: "position")
+            fall.fromValue = NSValue(cgPoint: from)
+            fall.toValue = NSValue(cgPoint: CGPoint(x: from.x + .random(in: -12 ... 12), y: .random(in: -4 ... 1)))
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.fromValue = 0
+            turn.toValue = 2.6
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0, 1, 0]
+            fade.keyTimes = [0, 0.25, 1]
+            let group = CAAnimationGroup()
+            group.animations = [fall, turn, fade]
+            group.duration = .random(in: 0.9 ... 1.6)
+            group.beginTime = now + .random(in: 0 ... 0.6)
+            group.fillMode = .backwards
+            flake.add(group, forKey: "fall")
+        }
+        self.layer.addSublayer(flakes)
+        CATransaction.commit()
     }
 
     /// The little penguin before "растаяло в 14:32". Safe on any thread.

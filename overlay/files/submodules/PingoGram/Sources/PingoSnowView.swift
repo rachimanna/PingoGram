@@ -140,6 +140,7 @@ final class PingoSnowView: UIView {
             group.repeatCount = .infinity
             group.timeOffset = CFTimeInterval(flake.duration * flake.phase)
             group.isRemovedOnCompletion = false
+            group.calm()
             flake.layer.add(group, forKey: "fall")
         }
     }

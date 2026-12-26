@@ -1,19 +1,22 @@
 import UIKit
 
-/// The frosted look: a ready-made blur of the same background, shifted to where the piece stands. No live blur, so no lag.
+/// The frosted look: the part of a ready-made blur of the background that lies behind the piece. No live blur, and
+/// every layer rounds only itself, so the phone never has to draw the piece aside first.
 class PingoGlassView: UIView {
     private let blur = CALayer()
     private let tintLayer = CALayer()
+    private var picture = CGSize.zero
     let content = UIView()
 
     init(radius: CGFloat) {
         super.init(frame: .zero)
-        self.layer.cornerRadius = radius
-        self.layer.cornerCurve = .continuous
-        self.layer.masksToBounds = true
-        self.layer.borderWidth = 1 / UIScreen.main.scale
-        self.blur.contentsGravity = .resizeAspectFill
+        for layer in [self.blur, self.tintLayer, self.content.layer] {
+            layer.cornerRadius = radius
+            layer.cornerCurve = .continuous
+        }
         self.blur.masksToBounds = true
+        self.tintLayer.masksToBounds = true
+        self.tintLayer.borderWidth = 1 / UIScreen.main.scale
         self.layer.addSublayer(self.blur)
         self.layer.addSublayer(self.tintLayer)
         self.addSubview(self.content)
@@ -24,18 +27,31 @@ class PingoGlassView: UIView {
     func apply(style: PingoStyle, blurred: UIImage?) {
         withoutAnimation {
             self.blur.contents = blurred?.cgImage
+            self.picture = blurred?.size ?? .zero
             self.tintLayer.backgroundColor = style.tint.cgColor
-            self.layer.borderColor = style.edge.cgColor
+            self.tintLayer.borderColor = style.edge.cgColor
         }
     }
 
     /// `backdrop` is the background's frame in this view's own coordinates.
     func place(backdrop: CGRect) {
         withoutAnimation {
-            self.blur.frame = backdrop
-            self.tintLayer.frame = self.bounds
+            if self.blur.frame != self.bounds {
+                self.blur.frame = self.bounds
+                self.tintLayer.frame = self.bounds
+                self.content.frame = self.bounds
+            }
+            // The picture fills the background and is cut evenly on two sides, like the sharp one.
+            guard self.picture.width > 0, self.picture.height > 0 else {
+                return
+            }
+            let scale = max(backdrop.width / self.picture.width, backdrop.height / self.picture.height)
+            let width = self.picture.width * scale, height = self.picture.height * scale
+            self.blur.contentsRect = CGRect(
+                x: ((width - backdrop.width) / 2 - backdrop.minX) / width, y: ((height - backdrop.height) / 2 - backdrop.minY) / height,
+                width: self.bounds.width / width, height: self.bounds.height / height
+            )
         }
-        self.content.frame = self.bounds
     }
 }
 
@@ -71,7 +87,7 @@ final class PingoSwitch: UIView {
 }
 
 public struct PingoRow {
-    enum Trailing {
+    public enum Trailing {
         case toggle(Bool)
         case link(String)
         case delete
@@ -84,6 +100,14 @@ public struct PingoRow {
     /// Tapping a row with a switch flips it, unless the row also opens a list.
     var opens = false
     var isEnabled = true
+
+    public init(title: String, subtitle: String? = nil, trailing: Trailing, opens: Bool = false, isEnabled: Bool = true) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing
+        self.opens = opens
+        self.isEnabled = isEnabled
+    }
 }
 
 final class PingoRowView: UIControl {
@@ -128,6 +152,8 @@ final class PingoRowView: UIControl {
     override var isHighlighted: Bool {
         didSet {
             self.backgroundColor = self.isHighlighted ? UIColor(white: 1, alpha: 0.1) : nil
+            // Only a pressed row can stick out of the card's round corners.
+            self.superview?.layer.masksToBounds = self.isHighlighted
         }
     }
 

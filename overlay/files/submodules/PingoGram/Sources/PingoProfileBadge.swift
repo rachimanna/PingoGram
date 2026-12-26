@@ -168,6 +168,7 @@ public final class PingoProfileBadge: UIControl {
             group.animations = [light, grow, turn]
             group.duration = 2.4
             group.repeatCount = .infinity
+            group.calm()
             group.beginTime = now + delay
             group.isRemovedOnCompletion = false
             star.add(group, forKey: "twinkle")

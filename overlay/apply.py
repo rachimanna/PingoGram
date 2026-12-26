@@ -24,6 +24,10 @@ SPLASH = "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashControll
 BACKGROUND = "submodules/ChatMessageBackground/"
 BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
 CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
+CORE = "submodules/TelegramCore/Sources/"
+BACKUP = CORE + "SyncCore/SyncCore_AccountBackupDataAttribute.swift"
+ACCOUNT = CORE + "Account/Account.swift"
+CLEAR = CORE + "TelegramEngine/Resources/CollectCacheUsageStats.swift"
 STATUS = "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/"
 
 # (file, old text, new text, how many times the old text occurs)
@@ -48,6 +52,7 @@ EDITS = [
 ]
 """,
             """alternate_icon_folders = [
+    "PingoBlack",
     "PingoWhite",
     "PingoAurora",
     "PingoSunset",
@@ -519,12 +524,36 @@ EDITS = [
     ("submodules/AuthorizationUI/BUILD", "        \"//submodules/RMIntro:RMIntro\",\n",
      "        \"//submodules/PingoGram:PingoGram\",\n", 1),
 
+    # --- Accounts by their keys, bots, and the media of deleted messages
+    (BACKUP, "        case additionalDatacenterKeys\n    }\n", "        case additionalDatacenterKeys\n        case isBot\n    }\n", 1),
+    (BACKUP, "    public var additionalDatacenterKeys: [Int32: DatacenterKey]\n", "    public var additionalDatacenterKeys: [Int32: DatacenterKey]\n    public var isBot: Bool?\n", 1),
+    (BACKUP, "        additionalDatacenterKeys: [Int32: DatacenterKey]\n    ) {\n", "        additionalDatacenterKeys: [Int32: DatacenterKey],\n        isBot: Bool? = nil\n    ) {\n        self.isBot = isBot\n", 1),
+    (BACKUP, "forKey: .additionalDatacenterKeys) ?? [:]\n", "forKey: .additionalDatacenterKeys) ?? [:]\n        self.isBot = try container.decodeIfPresent(Bool.self, forKey: .isBot)\n", 1),
+    (BACKUP, "        try container.encode(self.additionalDatacenterKeys, forKey: .additionalDatacenterKeys)\n", "        try container.encode(self.additionalDatacenterKeys, forKey: .additionalDatacenterKeys)\n        try container.encodeIfPresent(self.isBot, forKey: .isBot)\n", 1),
+    (ACCOUNT, "                            transaction.setState(backupState)\n", "                            transaction.setState(backupState)\n                            if backupData.isBot == true {\n                                transaction.setKeychainEntry(Data([1]), forKey: pingoBotKey)\n                            }\n", 1),
+    # The new way of syncing asks for the chat list in one batch with everything else, which a bot cannot do.
+    (ACCOUNT, "storedUseLeanSyncCore(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64)\n", "storedUseLeanSyncCore(transaction: transaction, inputs: leanSyncCoreInputs, accountId: id.int64) && transaction.keychainEntryForKey(pingoBotKey) == nil\n", 1),
+    (ACCOUNT, "            additionalDatacenterKeys: additionalDatacenterKeys\n        )\n", "            additionalDatacenterKeys: additionalDatacenterKeys,\n            isBot: transaction.keychainEntryForKey(pingoBotKey) == nil ? nil : true\n        )\n", 1),
+    (CORE + "Network/Network.swift", "public func retryRequest<T>(signal: Signal<T, MTRpcError>) -> Signal<T, NoError> {\n    return signal\n", "public func retryRequest<T>(signal: Signal<T, MTRpcError>) -> Signal<T, NoError> {\n    return pingoStopForBots(signal)\n", 1),
+    (CORE + "Network/Network.swift", "        if error.errorDescription == \"FROZEN_METHOD_INVALID\" {\n            return false\n", "        if error.errorDescription == \"FROZEN_METHOD_INVALID\" || error.errorDescription == \"BOT_METHOD_INVALID\" {\n            return false\n", 1),
+    (CORE + "State/FetchChatList.swift", "                        if error.errorDescription == \"FROZEN_METHOD_INVALID\" {\n", "                        if error.errorDescription == \"FROZEN_METHOD_INVALID\" || error.errorDescription == \"BOT_METHOD_INVALID\" {\n", 1),
+    (CORE + "State/FetchChatList.swift", "offsetPeer: peer, limit: limit, hash: hash))\n", "offsetPeer: peer, limit: limit, hash: hash)) |> pingoForBots(Api.messages.Dialogs.dialogs(.init(dialogs: [], messages: [], chats: [], users: [], topics: [])))\n", 1),
+    (CORE + "State/Holes.swift", "    return HistoryFillRequestBuild(request: request, implicitelyFillHole: implicitelyFillHole, minMaxRange: minMaxRange)\n", "    return HistoryFillRequestBuild(request: request |> pingoForBots(Api.messages.Messages.messages(.init(messages: [], topics: [], chats: [], users: []))), implicitelyFillHole: implicitelyFillHole, minMaxRange: minMaxRange)\n", 1),
+    (CLEAR, "            }, completed: {\n                if peerId == nil && categories.contains(.misc) {\n", "            }, completed: {\n                PingoKeptMedia.restore(mediaBox)\n                if peerId == nil && categories.contains(.misc) {\n", 1),
+    (CLEAR, "                subscriber.putNext(progress)\n            }, completed: {\n                subscriber.putCompletion()\n", "                subscriber.putNext(progress)\n            }, completed: {\n                PingoKeptMedia.restore(mediaBox)\n                subscriber.putCompletion()\n", 1),
+    (CLEAR, "removeCachedResources(Array(resourceIds)).start(completed: {\n", "removeCachedResources(Array(resourceIds)).start(completed: {\n                PingoKeptMedia.restore(mediaBox)\n", 1),
+    # A message that is removed for good takes the second name of its files along.
+    ("submodules/Postbox/Sources/MediaBox.swift", "                    let paths = self.storePathsForId(id)\n                    unlink(paths.complete)\n                    unlink(paths.partial)\n                    unlink(paths.partial + \".meta\")\n                    self.fileContexts.removeValue(forKey: id)\n                    count += 3\n",
+     "                    let paths = self.storePathsForId(id)\n                    if force {\n                        unlink(self.basePath + \"-pingo-deleted/\" + fileNameForId(id))\n                    }\n                    unlink(paths.complete)\n                    unlink(paths.partial)\n                    unlink(paths.partial + \".meta\")\n                    self.fileContexts.removeValue(forKey: id)\n                    count += 3\n", 1),
+    (APP, "        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", "        pingoRestoreAccounts(accountManager: accountManager)\n        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", 1),
+
     # --- The badge behind the camera cutout
     (APP, "            presentationDataPromise.set(sharedContext.presentationData)\n",
      """            presentationDataPromise.set(sharedContext.presentationData)
             if let window = self.window {
                 pingoShowBadge(window: window, presentationData: sharedContext.presentationData)
             }
+            pingoWatchAccounts(sharedContext: sharedContext)
 """, 1),
 
     # --- Snow on deleted messages
@@ -547,7 +576,6 @@ public struct PingoSnowCap: Equatable {
 }
 
 public class ChatMessageBackground: ASDisplayNode {
-    public var pingoSqueeze: ((CAAnimation) -> Void)?
     private var pingoCapView: PingoSnowCapView?
     public var pingoCap: PingoSnowCap? {
         didSet {
@@ -568,13 +596,10 @@ public class ChatMessageBackground: ASDisplayNode {
             view = current
         } else {
             view = PingoSnowCapView()
-            view.squeeze = { [weak self] animation in
-                self?.pingoSqueeze?(animation)
-            }
             self.pingoCapView = view
+            // Reading `self.view` makes the bubble's own picture, which has to stay below.
+            self.view.addSubview(view)
         }
-        // Reading `view` first makes the bubble's own picture, which has to stay below.
-        self.view.addSubview(view)
         view.update(size: imageFrame.insetBy(dx: 1.0, dy: 1.0).size, shape: shape, isDark: cap.isDark, message: cap.message, deletedAt: cap.deletedAt)
     }
 
@@ -615,12 +640,7 @@ public class ChatMessageBackground: ASDisplayNode {
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "import ChatMessageBackground\n",
      "import ChatMessageBackground\nimport PingoGram\n", 1),
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill\n",
-     """        if strongSelf.backgroundNode.pingoSqueeze == nil {
-            strongSelf.backgroundNode.pingoSqueeze = { [weak strongSelf] animation in
-                strongSelf?.mainContextSourceNode.contentNode.layer.add(animation, forKey: "pingoSqueeze")
-            }
-        }
-        let pingoId = item.message.id
+     """        let pingoId = item.message.id
         strongSelf.backgroundNode.pingoCap = PingoCore.shared?.deletionTime(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id).map { time in
             return PingoSnowCap(message: "\\(pingoId.peerId.toInt64()):\\(pingoId.namespace):\\(pingoId.id)", deletedAt: Int32(time), isDark: item.presentationData.theme.theme.overallDarkAppearance)
         }

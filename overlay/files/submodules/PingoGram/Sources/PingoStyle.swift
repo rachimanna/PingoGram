@@ -11,22 +11,45 @@ public enum PingoAssets {
         return UIImage(contentsOfFile: path)
     }
 
-    /// Reads and unpacks a picture away from the main thread, so opening a page never stutters.
-    static func load(_ name: String, _ type: String, _ done: @escaping (CGImage) -> Void) {
+    /// A picture already unpacked, so showing it costs the main thread nothing. Slow: call it away from there.
+    static func unpacked(_ name: String, _ type: String) -> CGImage? {
+        guard let image = self.image(name, type)?.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
+            return nil
+        }
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else {
+            return nil
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return context.makeImage()
+    }
+
+    /// A photo the way the system likes it on screen: unpacked away from the main thread and, for a JPEG, in less than
+    /// half the memory.
+    static func photo(_ name: String, _ done: @escaping (UIImage) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let image = self.image(name, type)?.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else {
-                return
-            }
-            let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
-            guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info) else {
-                return
-            }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            guard let ready = context.makeImage() else {
+            guard let ready = self.image(name, "jpg")?.preparingForDisplay() else {
                 return
             }
             DispatchQueue.main.async { done(ready) }
         }
+    }
+
+    /// Reads and unpacks a picture away from the main thread, so opening a page never stutters.
+    static func load(_ name: String, _ type: String, _ done: @escaping (CGImage) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let ready = self.unpacked(name, type) else {
+                return
+            }
+            DispatchQueue.main.async { done(ready) }
+        }
+    }
+}
+
+extension CAAnimation {
+    /// For slow motion that never ends: half the frames look the same and let the phone rest.
+    func calm() {
+        self.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
     }
 }
 

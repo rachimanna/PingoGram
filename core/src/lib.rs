@@ -24,6 +24,8 @@ pub struct State {
     pub filter_on: bool,
     pub lock_on: bool,
     pub chat_snow: bool,
+    /// Copies of the logins in the Keychain.
+    pub session_copies: bool,
     pub icon: u32,
     pub filter: WordFilter,
     pub replies: QuickReplies,

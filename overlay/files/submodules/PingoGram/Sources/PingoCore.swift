@@ -8,6 +8,7 @@ public final class PingoCore: @unchecked Sendable {
         case wordFilter = 1
         case chatLock = 2
         case chatSnow = 3
+        case sessionCopies = 4
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {
@@ -30,6 +31,8 @@ public final class PingoCore: @unchecked Sendable {
 
     private let handle: OpaquePointer
     private let saveQueue = DispatchQueue(label: "app.pingogram.save", qos: .utility)
+    private let saveLock = NSLock()
+    private var isSaveDue = false
 
     /// The previous settings file was damaged and set aside; the app started with defaults.
     public let recoveredFromDamage: Bool
@@ -57,17 +60,30 @@ public final class PingoCore: @unchecked Sendable {
         return self.shared
     }
 
+    /// Many changes in a row, like a whole chat being deleted, become one write.
     private func save() {
-        self.saveQueue.async {
-            if !pingo_save(self.handle) {
-                NSLog("PingoGram: could not save settings")
-            }
+        self.saveLock.lock()
+        let isFirst = !self.isSaveDue
+        self.isSaveDue = true
+        self.saveLock.unlock()
+        if isFirst {
+            self.saveQueue.asyncAfter(deadline: .now() + 0.5) { self.saveIfDue() }
         }
     }
 
-    /// Waits for pending saves, for the moment the app leaves the screen.
+    private func saveIfDue() {
+        self.saveLock.lock()
+        let isDue = self.isSaveDue
+        self.isSaveDue = false
+        self.saveLock.unlock()
+        if isDue, !pingo_save(self.handle) {
+            NSLog("PingoGram: could not save settings")
+        }
+    }
+
+    /// Writes what is not written yet, for the moment the app leaves the screen.
     public func flush() {
-        self.saveQueue.sync {}
+        self.saveQueue.sync { self.saveIfDue() }
     }
 
     // MARK: Switches

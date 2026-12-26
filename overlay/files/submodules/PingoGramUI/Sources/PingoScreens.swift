@@ -23,11 +23,13 @@ private final class PingoScreen: ViewController {
         case settings
         case list(PingoListPage.Kind)
         case icon
+        case sessions(PingoSessions.Kind)
     }
 
     private let context: AccountContext
     private let kind: Kind
     private var page: PingoPage?
+    private var sessions: PingoSessions?
     private var isDark: Bool
     private var presentationDataDisposable: Disposable?
 
@@ -79,6 +81,13 @@ private final class PingoScreen: ViewController {
                         kind = .list(.replies)
                     case .icon:
                         kind = .icon
+                    case .sessions:
+                        kind = .sessions(.main)
+                    case .deletedMedia:
+                        if let page = self.page as? PingoSettingsPage {
+                            PingoDeletedMedia.askToClear(from: page, context: self.context)
+                        }
+                        return
                     }
                     navigationController.pushViewController(PingoScreen(context: self.context, kind: kind))
                 }
@@ -90,6 +99,15 @@ private final class PingoScreen: ViewController {
                 page = PingoListPage(core: core, kind: kind, isDark: self.isDark)
             case .icon:
                 page = PingoIconPage(isDark: self.isDark)
+            case let .sessions(kind):
+                let sections = PingoSectionsPage(title: kind.title, isDark: self.isDark)
+                self.sessions = PingoSessions(context: self.context, kind: kind, page: sections, push: { [weak self] kind in
+                    guard let self, let navigationController = self.navigationController as? NavigationController else {
+                        return
+                    }
+                    navigationController.pushViewController(PingoScreen(context: self.context, kind: .sessions(kind)))
+                })
+                page = sections
             }
             page.onBack = { [weak self] in
                 self?.dismiss()
@@ -103,6 +121,10 @@ private final class PingoScreen: ViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         self.page?.setVisible(true)
+        self.sessions?.appeared()
+        if let settings = self.page as? PingoSettingsPage {
+            PingoDeletedMedia.show(on: settings, context: self.context)
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {

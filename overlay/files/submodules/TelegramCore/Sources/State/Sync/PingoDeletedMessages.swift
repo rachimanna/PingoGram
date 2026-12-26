@@ -38,6 +38,7 @@ extension ReplayContext {
                 continue
             }
             kept.insert(id)
+            PingoKeptMedia.keep(message, mediaBox: mediaBox)
             if let old = rules.mark(id.peerId.toInt64(), id.namespace, id.id, Int32(Date().timeIntervalSince1970)) {
                 _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: [MessageId(peerId: PeerId(old.peer), namespace: old.namespace, id: old.id)])
             }

@@ -6,7 +6,10 @@ public final class PingoPetView: UIView {
     private static let scale: CGFloat = 0.85
     private static let side: CGFloat = 100
     private static let feet = CGPoint(x: 50, y: 87)
-    private static let columns = 16, rows = 13, restFrame = 24
+    private static let restFrame = 24
+    /// Eight frames to a picture. Only a few pictures are unpacked at a time: all 26 would take 48 MB.
+    private static let framesInStrip = 8, strips = 26, kept = 5
+    private static let reader = DispatchQueue(label: "app.pingogram.pet", qos: .userInitiated)
 
     private let world = UIView()
     private let shadow = CAGradientLayer()
@@ -16,6 +19,13 @@ public final class PingoPetView: UIView {
     private var pet: PingoPet?
     private var link: CADisplayLink?
     private var last: PingoPet.Pose?
+    /// Unpacked pictures, the one used last at the end.
+    private var ready: [(index: Int, image: CGImage)] = []
+    private var asked = Set<Int>()
+    private var shownStrip: Int?
+    private var shownFrame: Int?
+    private var isDragged = false
+    private var stillTime: CFTimeInterval = 0
     private var trail: [(time: CFTimeInterval, point: CGPoint)] = []
     private var pressed: (time: CFTimeInterval, point: CGPoint) = (0, .zero)
     private var ledges: [CGFloat] = []
@@ -55,17 +65,58 @@ public final class PingoPetView: UIView {
         self.grab.addTarget(self, action: #selector(self.onGrab(_:)))
         self.grip.addGestureRecognizer(self.grab)
 
-        PingoAssets.load("pingo-sprites", "png") { [weak self] sheet in
-            guard let self else {
-                return
+        self.ask(for: PingoPetView.restFrame / PingoPetView.framesInStrip)
+        self.ask(for: 0)
+    }
+
+    private func ask(for strip: Int) {
+        guard strip < PingoPetView.strips, !self.ready.contains(where: { $0.index == strip }), self.asked.insert(strip).inserted else {
+            return
+        }
+        PingoPetView.reader.async { [weak self] in
+            let image = PingoAssets.unpacked("pingo-pet-\(strip)", "png")
+            DispatchQueue.main.async {
+                guard let self, let image else {
+                    return
+                }
+                self.asked.remove(strip)
+                self.ready.append((strip, image))
+                if self.ready.count > PingoPetView.kept, let old = self.ready.firstIndex(where: { $0.index != self.shownStrip }) {
+                    self.ready.remove(at: old)
+                }
+                if strip == 0, !self.isLoaded {
+                    self.grip.isHidden = false
+                    self.isLoaded = true
+                    self.pet?.enter()
+                    self.updateLink()
+                } else if self.link == nil, let last = self.last {
+                    self.showFrame(last.frame)
+                }
             }
-            withoutAnimation {
-                self.sprite.contents = sheet
+        }
+    }
+
+    /// Until its picture is unpacked, a few milliseconds, the frame before stays.
+    private func showFrame(_ frame: Int) {
+        let strip = frame / PingoPetView.framesInStrip, column = frame % PingoPetView.framesInStrip
+        guard let at = self.ready.firstIndex(where: { $0.index == strip }) else {
+            self.ask(for: strip)
+            return
+        }
+        withoutAnimation {
+            if self.shownStrip != strip {
+                self.shownStrip = strip
+                self.ready.append(self.ready.remove(at: at))
+                self.sprite.contents = self.ready.last?.image
             }
-            self.grip.isHidden = false
-            self.isLoaded = true
-            self.pet?.enter()
-            self.updateLink()
+            let width = 1 / CGFloat(PingoPetView.framesInStrip)
+            self.sprite.contentsRect = CGRect(x: CGFloat(column) * width, y: 0, width: width, height: 1)
+            // Only now: before its first frame the picture is empty.
+            self.sprite.isHidden = false
+        }
+        self.shownFrame = frame
+        if column >= 3 {
+            self.ask(for: strip + 1)
         }
     }
 
@@ -111,6 +162,8 @@ public final class PingoPetView: UIView {
         self.isActive = active
         if active && self.isLoaded {
             self.pet?.enter()
+        } else if !active {
+            self.ready.removeAll { $0.index != self.shownStrip }
         }
         self.updateLink()
     }
@@ -132,12 +185,23 @@ public final class PingoPetView: UIView {
         }
         if self.link == nil {
             let link = CADisplayLink(target: DisplayTarget(self), selector: #selector(DisplayTarget.tick(_:)))
-            if #available(iOS 15.0, *) {
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            }
             link.add(to: .main, forMode: .common)
             self.link = link
             self.lastTick = 0
+            self.pace()
+        }
+    }
+
+    /// All the frames there are only under a finger; next to none while he stands or sleeps.
+    private func pace() {
+        guard let link = self.link else {
+            return
+        }
+        let range = self.isDragged ? CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            : self.stillTime > 0.3 ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        if link.preferredFrameRateRange != range {
+            link.preferredFrameRateRange = range
         }
     }
 
@@ -148,6 +212,9 @@ public final class PingoPetView: UIView {
         let elapsed = self.lastTick == 0 ? link.targetTimestamp - link.timestamp : link.timestamp - self.lastTick
         self.lastTick = link.timestamp
         let pose = pet.step(elapsed)
+        let isStill = pose.feet == self.last?.feet && pose.degrees == self.last?.degrees
+        self.stillTime = isStill ? self.stillTime + elapsed : 0
+        self.pace()
         self.show(pose)
         if UIAccessibility.isReduceMotionEnabled && self.trail.isEmpty && pose.frame == PingoPetView.restFrame {
             self.link?.invalidate()
@@ -156,16 +223,13 @@ public final class PingoPetView: UIView {
     }
 
     private func show(_ pose: PingoPet.Pose) {
+        if pose.frame != self.shownFrame {
+            self.showFrame(pose.frame)
+        }
         guard pose != self.last else {
             return
         }
         withoutAnimation {
-            if pose.frame != self.last?.frame {
-                let w = 1 / CGFloat(PingoPetView.columns), h = 1 / CGFloat(PingoPetView.rows)
-                self.sprite.contentsRect = CGRect(x: CGFloat(pose.frame % PingoPetView.columns) * w, y: CGFloat(pose.frame / PingoPetView.columns) * h, width: w, height: h)
-            }
-            // Only now: before its first frame the picture is the whole sheet.
-            self.sprite.isHidden = false
             let center = CGPoint(x: pose.feet.x, y: pose.feet.y - PingoPetView.feet.y + PingoPetView.side / 2)
             self.sprite.position = center
             var turn = CATransform3DMakeRotation(pose.degrees * .pi / 180, 0, 0, 1)
@@ -186,6 +250,7 @@ public final class PingoPetView: UIView {
         case .began:
             self.pressed = (now, point)
             self.trail = [(now, point)]
+            self.isDragged = true
             self.pet?.grab(at: point)
             self.updateLink()
         case .changed:
@@ -197,6 +262,7 @@ public final class PingoPetView: UIView {
         default:
             let recent = self.trail.filter { now - $0.time < 0.11 }
             self.trail = []
+            self.isDragged = false
             if recognizer.state == .ended, now - self.pressed.time < 0.26, hypot(point.x - self.pressed.point.x, point.y - self.pressed.point.y) < 6 {
                 self.pet?.hop()
                 return

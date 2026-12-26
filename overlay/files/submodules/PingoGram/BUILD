@@ -30,6 +30,9 @@ swift_library(
     module_name = "PingoGram",
     srcs = glob(["Sources/**/*.swift"]),
     copts = ["-warnings-as-errors"],
-    deps = [":PingoCoreC"],
+    deps = [
+        ":PingoCoreC",
+        "//submodules/sqlcipher",
+    ],
     visibility = ["//visibility:public"],
 )

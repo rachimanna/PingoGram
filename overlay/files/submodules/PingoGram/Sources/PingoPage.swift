@@ -10,13 +10,16 @@ public class PingoPage: UIView, UIScrollViewDelegate {
     private let back = PingoGlassView(radius: 22)
     private let backButton = UIButton(type: .system)
     private let titleLabel = UILabel()
-    private var pictures: (sharp: UIImage?, blurred: UIImage?) = (nil, nil)
+    private var blurred: UIImage?
+    /// The photo is shared: a page opened from another one shows the same.
+    private nonisolated(unsafe) static weak var lastPhoto: UIImage?
+    private nonisolated(unsafe) static var lastPhotoName = ""
     private(set) var glass: [PingoGlassView] = []
     private(set) var style: PingoStyle
     private var size = CGSize.zero
     private var insets = UIEdgeInsets.zero
 
-    init(title: String, isDark: Bool) {
+    public init(title: String, isDark: Bool) {
         self.style = PingoStyle(isDark: isDark)
         super.init(frame: .zero)
         self.background.contentMode = .scaleAspectFill
@@ -47,7 +50,7 @@ public class PingoPage: UIView, UIScrollViewDelegate {
     func addGlass(_ view: PingoGlassView) {
         self.glass.append(view)
         self.scroll.addSubview(view)
-        view.apply(style: self.style, blurred: self.pictures.blurred)
+        view.apply(style: self.style, blurred: self.blurred)
     }
 
     public func setDark(_ isDark: Bool) {
@@ -59,13 +62,26 @@ public class PingoPage: UIView, UIScrollViewDelegate {
     }
 
     private func applyStyle() {
-        self.pictures = (PingoAssets.image("pingo-winter-\(self.style.suffix)", "jpg"), PingoAssets.image("pingo-winter-\(self.style.suffix)-blur", "jpg"))
+        let name = "pingo-winter-\(self.style.suffix)"
+        self.blurred = PingoAssets.image(name + "-blur", "jpg")
         self.backgroundColor = self.style.backdrop
-        self.background.image = self.pictures.sharp
+        if let photo = PingoPage.lastPhoto, PingoPage.lastPhotoName == name {
+            self.background.image = photo
+        } else {
+            self.background.image = self.blurred
+            PingoAssets.photo(name) { [weak self] photo in
+                guard let self, name == "pingo-winter-\(self.style.suffix)" else {
+                    return
+                }
+                PingoPage.lastPhoto = photo
+                PingoPage.lastPhotoName = name
+                self.background.image = photo
+            }
+        }
         self.titleLabel.textColor = self.style.text
         self.backButton.tintColor = self.style.text
         for view in self.glass {
-            view.apply(style: self.style, blurred: self.pictures.blurred)
+            view.apply(style: self.style, blurred: self.blurred)
         }
         if self.size.width > 0 {
             self.snow.update(size: self.size, style: self.style)
@@ -131,6 +147,8 @@ public final class PingoSettingsPage: PingoPage {
         case filterWords
         case replies
         case icon
+        case sessions
+        case deletedMedia
     }
 
     public var open: ((Destination) -> Void)?
@@ -140,6 +158,14 @@ public final class PingoSettingsPage: PingoPage {
     private let core: PingoCore
     private let cards = [PingoCardView(), PingoCardView(), PingoCardView()]
     private var lockNote: String?
+    /// The space photos and videos of deleted messages take, as text.
+    public var deletedMedia: String? {
+        didSet {
+            if self.deletedMedia != oldValue {
+                self.reload(animated: false)
+            }
+        }
+    }
 
     public init(core: PingoCore, isDark: Bool) {
         self.core = core
@@ -169,10 +195,14 @@ public final class PingoSettingsPage: PingoPage {
         let models: [[PingoRow]] = [
             [
                 PingoRow(title: "Удалённые сообщения", subtitle: "Остаются в чате под снегом", trailing: .toggle(core.isOn(.keepDeleted))),
+                PingoRow(title: "Фото и видео удалённых", subtitle: "Обычная чистка кэша их не трогает", trailing: .link(self.deletedMedia ?? ""), opens: true),
                 PingoRow(title: "Фильтр по словам", subtitle: words == 0 ? "Прячет сообщения с этими словами" : "Слов в списке: \(words)", trailing: .toggle(core.isOn(.wordFilter)), opens: true),
                 PingoRow(title: "Быстрые ответы", trailing: .link("\(core.replies.count)"), opens: true),
             ],
-            [PingoRow(title: "Чаты под Face ID", subtitle: self.lockNote ?? (core.isOn(.chatLock) ? "Чтобы закрыть чат, задержите на нём палец в списке чатов" : "Выбранные чаты откроете только вы"), trailing: .toggle(core.isOn(.chatLock)))],
+            [
+                PingoRow(title: "Чаты под Face ID", subtitle: self.lockNote ?? (core.isOn(.chatLock) ? "Чтобы закрыть чат, задержите на нём палец в списке чатов" : "Выбранные чаты откроете только вы"), trailing: .toggle(core.isOn(.chatLock))),
+                PingoRow(title: "Сессии", subtitle: "Копии, перенос и боты", trailing: .link(""), opens: true),
+            ],
             [
                 PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
@@ -182,17 +212,32 @@ public final class PingoSettingsPage: PingoPage {
         for (c, card) in self.cards.enumerated() {
             card.update(models[c], style: self.style, animated: animated) { r, row in
                 row.onToggle = { [weak self] on in self?.toggled(c, r, on) }
-                row.onOpen = { [weak self] in self?.open?(c == 2 ? .icon : r == 1 ? .filterWords : .replies) }
+                row.onOpen = { [weak self] in self?.opened(c, r) }
             }
         }
         self.relayout()
+    }
+
+    private func opened(_ card: Int, _ row: Int) {
+        switch (card, row) {
+        case (0, 1):
+            self.open?(.deletedMedia)
+        case (0, 2):
+            self.open?(.filterWords)
+        case (0, 3):
+            self.open?(.replies)
+        case (1, _):
+            self.open?(.sessions)
+        default:
+            self.open?(.icon)
+        }
     }
 
     private func toggled(_ card: Int, _ row: Int, _ on: Bool) {
         switch (card, row) {
         case (0, 0):
             self.core.set(.keepDeleted, on: on)
-        case (0, 1):
+        case (0, 2):
             self.core.set(.wordFilter, on: on)
             if on && self.core.filterRules.isEmpty {
                 self.open?(.filterWords)

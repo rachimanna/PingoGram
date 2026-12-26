@@ -16,7 +16,22 @@ public final class PingoChatSnow: UIView {
         self.accessibilityElementsHidden = true
         self.clipsToBounds = true
         self.addSubview(self.snow)
-        self.snow.setFalling(true)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.heatChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
+        self.followHeat()
+    }
+
+    /// Comes on any thread.
+    @objc private func heatChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.followHeat()
+        }
+    }
+
+    /// A hot phone gets no snow until it cools down.
+    private func followHeat() {
+        let state = ProcessInfo.processInfo.thermalState, isHot = state == .serious || state == .critical
+        self.snow.isHidden = isHot
+        self.snow.setFalling(!isHot)
     }
 
     required init?(coder: NSCoder) { return nil }

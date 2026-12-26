@@ -1,13 +1,14 @@
 import UIKit
 
-/// An icon of the app. `name` is nil for the one the app is built with.
+/// An icon of the app. The black one is also what the app is built with, but it is chosen by name like the others:
+/// going back to the built-in icon does not always work.
 struct PingoIcon {
-    let name: String?
+    let name: String
     let title: String
     let picture: String
 
     static let all = [
-        PingoIcon(name: nil, title: "Чёрная", picture: "pingo-icon-black"),
+        PingoIcon(name: "PingoBlack", title: "Чёрная", picture: "pingo-icon-black"),
         PingoIcon(name: "PingoWhite", title: "Белая", picture: "pingo-icon-white"),
         PingoIcon(name: "PingoAurora", title: "Сияние", picture: "pingo-icon-aurora"),
         PingoIcon(name: "PingoSunset", title: "Закат", picture: "pingo-icon-sunset"),
@@ -26,6 +27,8 @@ public final class PingoIconPage: PingoPage {
     private let card = PingoGlassView(radius: 26)
     private let tiles = PingoIcon.all.map { PingoIconTile(icon: $0) }
     private let note = UILabel()
+    /// Chosen, while the system is still changing it.
+    private var wanted: PingoIcon?
 
     public init(isDark: Bool) {
         super.init(title: "Иконка", isDark: isDark)
@@ -44,7 +47,7 @@ public final class PingoIconPage: PingoPage {
     required init?(coder: NSCoder) { return nil }
 
     override func reload(animated: Bool) {
-        let current = PingoIcon.current.name
+        let current = (self.wanted ?? PingoIcon.current).name
         for tile in self.tiles {
             tile.update(isCurrent: tile.icon.name == current, style: self.style)
         }
@@ -65,14 +68,32 @@ public final class PingoIconPage: PingoPage {
     }
 
     @objc private func tilePressed(_ tile: PingoIconTile) {
-        guard tile.icon.name != PingoIcon.current.name else {
-            return
-        }
+        // The chosen icon can be pressed too: that puts it back when the Home Screen still shows another one.
         UISelectionFeedbackGenerator().selectionChanged()
-        UIApplication.shared.setAlternateIconName(tile.icon.name) { [weak self] error in
+        self.wanted = tile.icon
+        self.note.text = nil
+        self.reload(animated: true)
+        self.apply(tile.icon, triesLeft: 3)
+    }
+
+    /// The system sometimes refuses because it is busy with the previous change, so it is asked again.
+    private func apply(_ icon: PingoIcon, triesLeft: Int) {
+        UIApplication.shared.setAlternateIconName(icon.name) { [weak self] error in
             DispatchQueue.main.async {
-                self?.note.text = error == nil ? nil : "Не получилось сменить иконку. Попробуйте ещё раз."
-                self?.reload(animated: true)
+                guard let self, self.wanted?.name == icon.name else {
+                    return
+                }
+                if error != nil, triesLeft > 1 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+                        if let self, self.wanted?.name == icon.name {
+                            self.apply(icon, triesLeft: triesLeft - 1)
+                        }
+                    }
+                    return
+                }
+                self.wanted = nil
+                self.note.text = error.map { "Не получилось сменить иконку. Попробуйте ещё раз. Код: \(($0 as NSError).code)" }
+                self.reload(animated: true)
             }
         }
     }

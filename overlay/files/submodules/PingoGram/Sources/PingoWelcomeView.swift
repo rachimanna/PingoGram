@@ -183,16 +183,17 @@ public final class PingoWelcomeView: UIView {
             return
         }
         self.index = self.index % PingoWelcomeView.photos + 1
-        PingoAssets.load("pingo-nature-\(self.index)", "jpg") { [weak self] photo in
+        PingoAssets.photo("pingo-nature-\(self.index)") { [weak self] photo in
             guard let self else {
                 return
             }
-            self.front.image = UIImage(cgImage: photo)
+            self.front.image = photo
             UIView.animate(withDuration: 1.6, delay: 0, options: [.curveEaseInOut, .allowUserInteraction], animations: {
                 self.front.alpha = 1
             }, completion: { _ in
                 self.back.image = self.front.image
                 self.front.alpha = 0
+                self.front.image = nil
             })
         }
     }
