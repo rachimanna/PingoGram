@@ -131,6 +131,7 @@ public final class PingoSettingsPage: PingoPage {
         case level
         case seal
         case voice
+        case update
         case sessions
         case deletedMedia
     }
@@ -207,6 +208,9 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Защита контента", subtitle: "Копирование и скриншоты в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
             ],
         ]
+        if let version = PingoUpdate.found {
+            models[0].append(PingoRow(title: "Вышло обновление", trailing: .link("Сборка \(version.build)"), opens: true))
+        }
         if PingoBadgeView.hasPlace {
             models[2].append(PingoRow(title: "Плашка на скриншотах", trailing: .link(PingoBadge.current.title), opens: true))
         }
@@ -230,6 +234,8 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.filterWords)
         case (0, 3):
             self.open?(.replies)
+        case (0, 4):
+            self.open?(.update)
         case (2, 4):
             self.open?(.level)
         case (2, 5):

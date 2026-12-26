@@ -40,5 +40,5 @@ jobs:
           cp voice/mac/check.bin "$RUNNER_TEMP/out/"
           cargo rustc --manifest-path core/Cargo.toml --release --lib --crate-type staticlib
           swiftc -O -module-name PingoGram -o "$RUNNER_TEMP/voices" -I "$RUNNER_TEMP/m/core" \
-            "$SOURCES"/{PingoCore,PingoVoice,PingoVoiceNet,PingoVoiceVideo}.swift voice/mac/main.swift core/target/release/libpingo_core.a
+            "$SOURCES"/{PingoCore,PingoVoice,PingoVoiceNet,PingoVoiceVideo,PingoUpdate}.swift voice/mac/main.swift core/target/release/libpingo_core.a
           "$RUNNER_TEMP/voices" "$RUNNER_TEMP/out"

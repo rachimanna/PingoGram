@@ -18,6 +18,10 @@ public func pingoSettingsController(context: AccountContext) -> ViewController {
     return PingoScreen(context: context, kind: .settings)
 }
 
+func pingoUpdateController(context: AccountContext) -> ViewController {
+    return PingoScreen(context: context, kind: .update)
+}
+
 private final class PingoScreen: ViewController {
     enum Kind {
         case settings
@@ -27,6 +31,7 @@ private final class PingoScreen: ViewController {
         case level
         case seal
         case voice
+        case update
         case sessions(PingoSessions.Kind)
     }
 
@@ -34,6 +39,7 @@ private final class PingoScreen: ViewController {
     private let kind: Kind
     private var page: PingoPage?
     private var sessions: PingoSessions?
+    private var updates: PingoUpdateSections?
     private var isDark: Bool
     private var presentationDataDisposable: Disposable?
 
@@ -91,6 +97,8 @@ private final class PingoScreen: ViewController {
                         kind = .seal
                     case .voice:
                         kind = .voice
+                    case .update:
+                        kind = .update
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -111,6 +119,10 @@ private final class PingoScreen: ViewController {
                 page = PingoIconPage(isDark: self.isDark)
             case .badge:
                 page = PingoBadgePage(isDark: self.isDark)
+            case .update:
+                let sections = PingoSectionsPage(title: "Обновление", isDark: self.isDark)
+                self.updates = PingoUpdateSections(page: sections)
+                page = sections
             case .voice:
                 page = PingoVoicePage(core: core, isDark: self.isDark)
             case .level:
