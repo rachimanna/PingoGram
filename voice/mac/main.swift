@@ -66,16 +66,18 @@ for voice in [PingoVoice.alina, .malysh, .dedushka, .monstr, .racia] {
 }
 
 PingoVoice.choose(.alina)
-var silent = 0, piece = [Int16](repeating: 0, count: 480)
+var silent = 0, pauses = 0, piece = [Int16](repeating: 0, count: 480)
 let clock = Date()
 for i in 0 ..< 700 {
     let at = (i * 480) % (sound.count - 480)
     for k in 0 ..< 480 { piece[k] = sound[at + k] }
+    if i > 200 && piece.allSatisfy({ $0 == 0 }) { pauses += 1 }
     PingoVoiceCall.filter(&piece, 480, 48000)
     if i > 200 && piece.allSatisfy({ $0 == 0 }) { silent += 1 }
     Thread.sleep(until: clock.addingTimeInterval(Double(i + 1) / 100))
 }
-check(silent < 60, "call: \(silent) silent pieces of 500, networks \(PingoVoiceNet.shared.state)")
+// The sound has pauses of its own; the changed voice may add only a few.
+check(silent < pauses + 15 && silent < 450, "call: \(silent) silent pieces of 500, \(pauses) of them pauses, networks \(PingoVoiceNet.shared.state)")
 
 // A video with a picture and this sound.
 func video(_ url: URL) {
