@@ -49,6 +49,26 @@ pub unsafe extern "C" fn pingo_save(h: *const Pingo) -> bool {
     !bytes.is_empty() && guard(false, || store::save(&p.path, &bytes).is_ok())
 }
 
+/// The settings alone, for a copy that outlives the app. Copies only when everything fits; returns the size needed.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_settings_export(h: *const Pingo, out: *mut u8, cap: usize) -> usize {
+    let bytes = unsafe { with(h, Vec::new(), |s| store::encode_settings(s)) };
+    if !out.is_null() && bytes.len() <= cap { unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) } }
+    bytes.len()
+}
+/// Takes the settings from such a copy and keeps the log of deleted messages. False when the copy is damaged.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_settings_import(h: *const Pingo, p: *const u8, len: usize) -> bool {
+    if p.is_null() || len > isize::MAX as usize { return false; }
+    let bytes = unsafe { slice::from_raw_parts(p, len) };
+    unsafe { with(h, false, |s| {
+        let Some(mut new) = store::decode(bytes) else { return false };
+        new.deleted = std::mem::take(&mut s.deleted);
+        *s = new;
+        true
+    }) }
+}
+
 /// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID, 3 snow in chats, 4 session copies,
 /// 5 keep one-time media, 6 keep stories, 7 ignore "restrict saving content".
 #[no_mangle]

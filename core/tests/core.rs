@@ -94,6 +94,23 @@ fn ok(v: &PetView) { assert!(v.frame < FRAMES && v.x.is_finite() && v.y <= 852.0
         assert!(!pingo_save(std::ptr::null()) && pingo_lock_is_locked(std::ptr::null(), 1)); std::fs::remove_file(path).unwrap();
     }
 }
+#[test] fn settings_outlive_the_app() {
+    use pingo_core::ffi::*;
+    let copy = encode_settings(&sample());
+    let mut wanted = sample(); wanted.deleted = Default::default();
+    assert_eq!(decode(&copy), Some(wanted));
+    let path = std::env::temp_dir().join(format!("pingo-copy-{}", std::process::id())); let _ = std::fs::remove_file(&path);
+    let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    unsafe {
+        let h = pingo_open(c.as_ptr(), std::ptr::null_mut());
+        let mut old = std::mem::zeroed(); pingo_deleted_mark(h, 5, 0, 9, 77, &mut old);
+        assert!(!pingo_settings_import(h, copy.as_ptr(), copy.len() - 1) && !pingo_settings_import(h, std::ptr::null(), 0));
+        assert!(pingo_settings_import(h, copy.as_ptr(), copy.len())); assert_eq!(pingo_deleted_time(h, 5, 0, 9), 77);
+        let mut out = vec![0u8; pingo_settings_export(h, std::ptr::null_mut(), 0)];
+        assert_eq!(pingo_settings_export(h, out.as_mut_ptr(), out.len()), copy.len()); assert_eq!(out, copy);
+        pingo_close(h);
+    }
+}
 #[test] #[ignore] fn speed() {
     use std::{hint::black_box, time::Instant};
     let mut f = WordFilter::default(); for i in 0..100 { f.add(&format!("слово{i}")); } for i in 0..20 { f.add(&format!("фраза номер {i}")); f.add(&format!("нач{i}*")); }

@@ -15,6 +15,8 @@ typedef struct { float x, y, degrees, shadow_y, shadow_alpha; uint32_t frame, mi
 Pingo *pingo_open(const char *path, int32_t *status);
 void pingo_close(Pingo *h);
 bool pingo_save(const Pingo *h);
+size_t pingo_settings_export(const Pingo *h, uint8_t *out, size_t cap);
+bool pingo_settings_import(const Pingo *h, const uint8_t *bytes, size_t len);
 bool pingo_switch_get(const Pingo *h, uint32_t which);
 void pingo_switch_set(const Pingo *h, uint32_t which, bool on);
 uint32_t pingo_icon_get(const Pingo *h);

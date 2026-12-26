@@ -35,7 +35,17 @@ impl<'a> Reader<'a> {
 }
 
 pub fn encode(s: &State) -> Vec<u8> {
-    let mut o = Vec::with_capacity(256 + s.deleted.len() * 20);
+    write(s, true)
+}
+
+/// Only what the user set, without the log of deleted messages: it can be long and means nothing to a new install.
+pub fn encode_settings(s: &State) -> Vec<u8> {
+    write(s, false)
+}
+
+fn write(s: &State, with_deleted: bool) -> Vec<u8> {
+    let deleted = if with_deleted { s.deleted.len() } else { 0 };
+    let mut o = Vec::with_capacity(256 + deleted * 20);
     let u = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
     o.extend_from_slice(MAGIC);
     u(&mut o, VERSION);
@@ -53,8 +63,8 @@ pub fn encode(s: &State) -> Vec<u8> {
     for p in s.lock.chats() {
         o.extend_from_slice(&p.to_le_bytes());
     }
-    u(&mut o, s.deleted.len() as u32);
-    for (k, at) in s.deleted.iter() {
+    u(&mut o, deleted as u32);
+    for (k, at) in s.deleted.iter().take(deleted) {
         o.extend_from_slice(&k.peer.to_le_bytes());
         u(&mut o, k.space as u32);
         u(&mut o, k.id as u32);

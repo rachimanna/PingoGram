@@ -63,6 +63,8 @@ public final class PingoCore: @unchecked Sendable {
     private let saveQueue = DispatchQueue(label: "app.pingogram.save", qos: .utility)
     private let saveLock = NSLock()
     private var isSaveDue = false
+    /// What the Keychain has now; used on the save queue only.
+    private var savedCopy: Data?
 
     /// The previous settings file was damaged and set aside; the app started with defaults.
     public let recoveredFromDamage: Bool
@@ -74,6 +76,11 @@ public final class PingoCore: @unchecked Sendable {
         }
         self.handle = handle
         self.recoveredFromDamage = status == 2
+        // The app was removed and installed again, or its file broke: the last copy still knows the settings.
+        if status != 0, let copy = PingoVault.settings() {
+            _ = copy.withUnsafeBytes { pingo_settings_import(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        }
+        self.save()
     }
 
     deinit {
@@ -108,6 +115,22 @@ public final class PingoCore: @unchecked Sendable {
         self.saveLock.unlock()
         if isDue, !pingo_save(self.handle) {
             NSLog("PingoGram: could not save settings")
+        }
+        if isDue {
+            self.saveCopy()
+        }
+    }
+
+    /// Marks of deleted messages are not in it, so most saves change nothing here.
+    private func saveCopy() {
+        var copy = [UInt8](repeating: 0, count: pingo_settings_export(self.handle, nil, 0) + 256)
+        let size = copy.withUnsafeMutableBufferPointer { pingo_settings_export(self.handle, $0.baseAddress, $0.count) }
+        guard size > 0, size <= copy.count else {
+            return
+        }
+        let data = Data(copy[..<size])
+        if data != self.savedCopy, PingoVault.save(settings: data) {
+            self.savedCopy = data
         }
     }
 
