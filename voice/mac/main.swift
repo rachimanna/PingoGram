@@ -14,8 +14,8 @@ func check(_ isRight: Bool, _ words: String) {
     print(isRight ? "::notice::\(words)" : "::error::\(words)")
     if !isRight { exit(1) }
 }
-let list = #"{"apps":[{"versions":[{"version":"13.5","buildVersion":"77","downloadURL":"https://github.com/rachimanna/PingoGram/releases/download/build-77/PingoGram.ipa","size":1,"pingoNews":[{"icon":"mic","title":"a","text":"b"}]}]}]}"#
-check(PingoUpdate.newest(Data(list.utf8))?.news.count == 1 && PingoUpdate.newest(Data(list.replacingOccurrences(of: "github.com", with: "example.com").utf8)) == nil && PingoUpdate.newest(Data()) == nil, "update list")
+let list = #"{"apps":[{"versions":[{"version":"13.5","buildVersion":"77","downloadURL":"https://github.com/rachimanna/PingoGram/releases/download/build-77/PingoGram.ipa","size":1,"pingoNews":{"added":[{"icon":"mic","title":"a","text":"b"}],"fixed":["c"]}}]}]}"#
+check(PingoUpdate.newest(Data(list.utf8))?.news?.fixed.count == 1 && PingoUpdate.newest(Data(list.replacingOccurrences(of: "github.com", with: "example.com").utf8)) == nil && PingoUpdate.newest(Data()) == nil, "update list")
 
 /// A buzz that rises and falls, close enough to a voice.
 let rate = 48000.0

@@ -16,8 +16,10 @@ from signing import BUNDLE_ID, TEAM_ID
 
 NAME = "PingoGram"
 VOICE = pathlib.Path(__file__).resolve().parent.parent / "voice"
-# What the update screen in the app tells about. Rewrite it for every release: up to three things.
+# What the update screen in the app tells about. Rewrite it for every release.
 NEWS = json.loads((pathlib.Path(__file__).resolve().parent.parent / "news.json").read_text())
+NOTES = "\n".join(["Добавилось:"] + [f"- {item['title']}: {item['text'][0].lower() + item['text'][1:]}" for item in NEWS["added"]]
+                  + ["", "Исправлено:"] + [f"- {item}" for item in NEWS["fixed"]])
 ABOUT = "PingoGram: неофициальный клиент Telegram."
 
 
@@ -89,7 +91,7 @@ def main():
             "versions": [{
                 "version": version, "buildVersion": build, "date": today, "downloadURL": download,
                 "size": packed.stat().st_size, "minOSVersion": info["MinimumOSVersion"],
-                "localizedDescription": "\n".join([f"{item['title']}. {item['text']}." for item in NEWS] + [f"На основе Telegram {version}."]),
+                "localizedDescription": NOTES + f"\n\nНа основе Telegram {version}.",
                 "pingoNews": NEWS,
             }],
             "appPermissions": {"entitlements": [], "privacy": privacy},
@@ -101,6 +103,7 @@ def main():
         NAME: [{"name": NAME, "version": version, "down": download, "bundleID": BUNDLE_ID, "icon": icon,
                 "dev": NAME, "category": "Social", "description": ABOUT}],
     }, ensure_ascii=False, indent=2))
+    (output.parent / "notes.md").write_text(NOTES + f"\n\nНа основе Telegram {version}.\n")
     print(f"{NAME} {version} ({build}): {packed.stat().st_size / 1e6:.0f} MB")
 
 

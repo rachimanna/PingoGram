@@ -36,14 +36,20 @@ public enum PingoUpdate {
     public struct Version: Sendable {
         public let build: Int
         public let file: URL
-        public let news: [News]
+        public let news: News?
     }
 
-    /// One new thing. `icon` is a name of Apple's.
+    /// What a build brings, from `news.json`.
     public struct News: Decodable, Sendable {
-        let icon: String
-        let title: String
-        let text: String
+        /// `icon` is a name of Apple's, or "ghost".
+        struct Added: Decodable, Sendable {
+            let icon: String
+            let title: String
+            let text: String
+        }
+
+        let added: [Added]
+        let fixed: [String]
     }
 
     private static let list = URL(string: "https://github.com/rachimanna/PingoGram/releases/latest/download/altstore.json")!
@@ -92,7 +98,7 @@ public enum PingoUpdate {
                 struct Version: Decodable {
                     let buildVersion: String
                     let downloadURL: URL
-                    let pingoNews: [News]?
+                    let pingoNews: News?
                 }
                 let versions: [Version]
             }
@@ -102,6 +108,6 @@ public enum PingoUpdate {
               version.downloadURL.absoluteString.hasPrefix("https://github.com/rachimanna/PingoGram/releases/download/") else {
             return nil
         }
-        return Version(build: build, file: version.downloadURL, news: Array((version.pingoNews ?? []).prefix(3)))
+        return Version(build: build, file: version.downloadURL, news: version.pingoNews)
     }
 }
