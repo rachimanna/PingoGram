@@ -83,11 +83,14 @@ const DRAWN: usize = 20;
 /// Everything before the new part that some pace looks at.
 const HISTORY: usize = WINDOW - Pace::QUICKEST.new - Pace::QUICKEST.next;
 
+/// How loud the loudest frame of speech should be for the network. It hears quiet speech badly, and telephones are quiet.
+const LOUD: f32 = 20000.0;
+
 /// Keeps what the network has to see and joins the pieces it draws.
 struct Network {
     wants: [f32; PERSON], mine: [f32; PERSON],
     x: Vec<f32>, spectrum: Spectrum, frames: Vec<f32>, noise: Vec<f32>, rng: Noise,
-    held: [f32; HOP], first: bool, busy: Option<Pace>, pace: Pace,
+    held: [f32; HOP], first: bool, busy: Option<Pace>, gain: f32, pace: Pace,
     speech: Vec<f32>, listening: bool, heard: bool, loudest: f32,
     /// Samples it gave out.
     made: usize,
@@ -98,7 +101,7 @@ impl Network {
     fn new(i: usize, mine: Option<[f32; PERSON]>, pace: Pace) -> Self {
         let mut n = Self {
             wants: person(i), mine: mine.unwrap_or_else(|| person(NOBODY)), x: vec![0.0; (FRAME - HOP) / 2],
-            spectrum: Spectrum::new(), frames: vec![1e-3; HISTORY * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: None, pace,
+            spectrum: Spectrum::new(), frames: vec![1e-3; HISTORY * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: None, gain: 1.0, pace,
             speech: Vec::new(), listening: false, heard: false, loudest: 0.0, made: 0, levels: std::iter::repeat_n(0.0, HISTORY).collect(), peak: 1.0,
         };
         n.more_noise(HISTORY);
@@ -259,6 +262,8 @@ impl Voice {
         }
         let from = HISTORY + pace.sees() - WINDOW;
         Network::turn(&n.frames[from * BINS..], BINS, WINDOW, spectrum);
+        n.gain = (LOUD / n.peak).sqrt().clamp(0.5, 20.0);
+        for v in spectrum.iter_mut() { *v *= n.gain }
         Network::turn(&n.noise[from * CHANNELS..], CHANNELS, WINDOW, noise);
         mine.copy_from_slice(&n.mine); wants.copy_from_slice(&n.wants);
         n.busy = Some(pace);
@@ -273,7 +278,11 @@ impl Voice {
         let size = (pace.new + 1) * HOP;
         let mut out = Vec::with_capacity(size);
         match wave.filter(|w| w.len() == WAVE && w.iter().all(|v| v.is_finite())) {
-            Some(w) => n.joined(&w[(WINDOW - pace.sees() - DRAWN - 1) * HOP..][..size], &mut out),
+            Some(w) => {
+                let down = 1.0 / n.gain;
+                let w: Vec<f32> = w[(WINDOW - pace.sees() - DRAWN - 1) * HOP..][..size].iter().map(|v| v * down).collect();
+                n.joined(&w, &mut out)
+            }
             None => {
                 let mut said = vec![0.0; if n.first { HOP } else { 0 }];
                 said.extend(self.dry.iter().skip(n.made.saturating_sub(self.went)).take(size + (pace.next + 2) * HOP));
