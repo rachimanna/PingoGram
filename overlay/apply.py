@@ -25,9 +25,11 @@ BACKGROUND = "submodules/ChatMessageBackground/"
 BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
 CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
 CORE = "submodules/TelegramCore/Sources/"
+VALIDATION = CORE + "State/HistoryViewStateValidation.swift"
 BACKUP = CORE + "SyncCore/SyncCore_AccountBackupDataAttribute.swift"
 ACCOUNT = CORE + "Account/Account.swift"
-CLEAR = CORE + "TelegramEngine/Resources/CollectCacheUsageStats.swift"
+MEDIA_BOX = "submodules/Postbox/Sources/MediaBox.swift"
+CLEANUP = "submodules/Postbox/Sources/TimeBasedCleanup.swift"
 STATUS = "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/"
 
 # (file, old text, new text, how many times the old text occurs)
@@ -93,7 +95,7 @@ EDITS = [
 
     # --- Rust core
     ("submodules/TelegramUI/BUILD", "        \"//submodules/BuildConfig:BuildConfig\",\n", "        \"//submodules/BuildConfig:BuildConfig\",\n        \"//submodules/PingoGram:PingoGram\",\n        \"//submodules/PingoGramUI:PingoGramUI\",\n", 1),
-    (APP, "import BuildConfig\n", "import BuildConfig\nimport PingoGram\n", 1),
+    (APP, "import BuildConfig\n", "import BuildConfig\nimport PingoGram\nimport PingoGramUI\n", 1),
     (APP, "        guard let appGroupUrl = maybeAppGroupUrl else {", "        PingoCore.start(directory: NSHomeDirectory() + \"/Library/Application Support/PingoGram-settings\")\n\n        guard let appGroupUrl = maybeAppGroupUrl else {", 1),
 
     # --- The PingoGram page in Settings, both the old and the new version of Settings
@@ -286,6 +288,47 @@ EDITS = [
      "    func applyDeleteMessagesWithGlobalIds(_ requestedIds: [Int32]) {\n        let pingoKept = Set(self.pingoKeep(transaction.messageIdsForGlobalIds(requestedIds)).map { $0.id })\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
     (REPLAY, "    func applyDeleteMessages(_ ids: [MessageId]) {\n",
      "    func applyDeleteMessages(_ requestedIds: [MessageId]) {\n        let pingoKept = self.pingoKeep(requestedIds)\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
+    # Opening a channel or a group removes what the server no longer has. Kept messages stay, marked as up to date:
+    # otherwise the same question would be asked again and again.
+    (VALIDATION, """                                } else {
+                                    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+""", """                                } else if pingoIsKept(id) {
+                                    if let channelPts {
+                                        syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: channelPts, removingTag: nil)
+                                    }
+                                } else {
+                                    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+""", 1),
+    (VALIDATION, """                        if !validMessageIds.contains(id) {
+                            _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+""", """                        if !validMessageIds.contains(id) {
+                            if pingoIsKept(id) {
+                                if let channelPts {
+                                    syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: channelPts, removingTag: nil)
+                                }
+                                continue
+                            }
+                            _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+""", 1),
+    (VALIDATION, """                // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
+""", """                if pingoIsKept(id) {
+                    if let pts {
+                        syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: pts, removingTag: nil)
+                    }
+                    continue
+                }
+                // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
+""", 1),
+    # The same comparison after a long time offline.
+    (CORE + "State/StoredMessageConfirmation.swift", """    var channelIds: [MessageId] = []
+    for id in ids {
+        if id.peerId.namespace == Namespaces.Peer.CloudChannel {
+            channelIds.append(id)
+""", """    var channelIds: [MessageId] = []
+    for id in ids where !pingoIsKept(id) {
+        if id.peerId.namespace == Namespaces.Peer.CloudChannel {
+            channelIds.append(id)
+""", 1),
     (STATUS + "BUILD", "    deps = [\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", "    deps = [\n        \"//submodules/PingoGram\",\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "import AccountContext\n", "import AccountContext\nimport PingoGram\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n",
@@ -537,14 +580,58 @@ EDITS = [
     (CORE + "Network/Network.swift", "public func retryRequest<T>(signal: Signal<T, MTRpcError>) -> Signal<T, NoError> {\n    return signal\n", "public func retryRequest<T>(signal: Signal<T, MTRpcError>) -> Signal<T, NoError> {\n    return pingoStopForBots(signal)\n", 1),
     (CORE + "Network/Network.swift", "        if error.errorDescription == \"FROZEN_METHOD_INVALID\" {\n            return false\n", "        if error.errorDescription == \"FROZEN_METHOD_INVALID\" || error.errorDescription == \"BOT_METHOD_INVALID\" {\n            return false\n", 1),
     (CORE + "State/FetchChatList.swift", "                        if error.errorDescription == \"FROZEN_METHOD_INVALID\" {\n", "                        if error.errorDescription == \"FROZEN_METHOD_INVALID\" || error.errorDescription == \"BOT_METHOD_INVALID\" {\n", 1),
-    (CORE + "State/FetchChatList.swift", "offsetPeer: peer, limit: limit, hash: hash))\n", "offsetPeer: peer, limit: limit, hash: hash)) |> pingoForBots(Api.messages.Dialogs.dialogs(.init(dialogs: [], messages: [], chats: [], users: [], topics: [])))\n", 1),
+    (CORE + "State/FetchChatList.swift", "offsetPeer: peer, limit: limit, hash: hash))\n", "offsetPeer: peer, limit: limit, hash: hash)) |> pingoForBots(Api.messages.Dialogs.dialogs(.init(flags: 0, topics: nil, dialogs: [], messages: [], chats: [], users: [])))\n", 1),
     (CORE + "State/Holes.swift", "    return HistoryFillRequestBuild(request: request, implicitelyFillHole: implicitelyFillHole, minMaxRange: minMaxRange)\n", "    return HistoryFillRequestBuild(request: request |> pingoForBots(Api.messages.Messages.messages(.init(messages: [], topics: [], chats: [], users: []))), implicitelyFillHole: implicitelyFillHole, minMaxRange: minMaxRange)\n", 1),
-    (CLEAR, "            }, completed: {\n                if peerId == nil && categories.contains(.misc) {\n", "            }, completed: {\n                PingoKeptMedia.restore(mediaBox)\n                if peerId == nil && categories.contains(.misc) {\n", 1),
-    (CLEAR, "                subscriber.putNext(progress)\n            }, completed: {\n                subscriber.putCompletion()\n", "                subscriber.putNext(progress)\n            }, completed: {\n                PingoKeptMedia.restore(mediaBox)\n                subscriber.putCompletion()\n", 1),
-    (CLEAR, "removeCachedResources(Array(resourceIds)).start(completed: {\n", "removeCachedResources(Array(resourceIds)).start(completed: {\n                PingoKeptMedia.restore(mediaBox)\n", 1),
-    # A message that is removed for good takes the second name of its files along.
-    ("submodules/Postbox/Sources/MediaBox.swift", "                    let paths = self.storePathsForId(id)\n                    unlink(paths.complete)\n                    unlink(paths.partial)\n                    unlink(paths.partial + \".meta\")\n                    self.fileContexts.removeValue(forKey: id)\n                    count += 3\n",
-     "                    let paths = self.storePathsForId(id)\n                    if force {\n                        unlink(self.basePath + \"-pingo-deleted/\" + fileNameForId(id))\n                    }\n                    unlink(paths.complete)\n                    unlink(paths.partial)\n                    unlink(paths.partial + \".meta\")\n                    self.fileContexts.removeValue(forKey: id)\n                    count += 3\n", 1),
+    # Files of deleted messages: no cleaning takes them, by hand, by age or by size, until their message goes for good.
+    (MEDIA_BOX, """                    if !force {
+                        if self.fileContexts[id] != nil {
+                            count += 3
+""", """                    if force {
+                        unlink(self.pingoKeptPath(id))
+                    } else {
+                        if self.pingoIsKept(id) {
+                            count += 3
+                            reportProgress(count)
+                            continue
+                        }
+                        if self.fileContexts[id] != nil {
+                            count += 3
+""", 1),
+    (MEDIA_BOX, """                    if !force {
+                        if self.fileContexts[id] != nil {
+                            continue
+""", """                    if force {
+                        unlink(self.pingoKeptPath(id))
+                    } else {
+                        if self.pingoIsKept(id) {
+                            continue
+                        }
+                        if self.fileContexts[id] != nil {
+                            continue
+""", 1),
+    (CLEANUP, """                    tempDatabase.topByAccessTime { size, filePaths in
+                        if isCancelled() {
+                            return false
+                        }
+                        remainingSize -= size
+""", """                    let pingoKept = Set((try? FileManager.default.contentsOfDirectory(atPath: MediaBox.pingoKeptFolder(basePath: totalSizeBasedPath))) ?? [])
+                    tempDatabase.topByAccessTime { size, filePaths in
+                        if isCancelled() {
+                            return false
+                        }
+                        remainingSize -= size
+                        if !pingoKept.isEmpty && filePaths.contains(where: { pingoKept.contains(($0 as NSString).lastPathComponent) }) {
+                            return remainingSize > Int64(bytesLimit)
+                        }
+""", 1),
+    (CORE + "TelegramEngine/Messages/DeleteMessages.swift", """    var resourceIds: [MediaResourceId] = []
+    if deleteMedia {
+        for id in ids {
+""", """    PingoKeptMedia.release(ids, transaction: transaction, mediaBox: mediaBox)
+    var resourceIds: [MediaResourceId] = []
+    if deleteMedia {
+        for id in ids {
+""", 1),
     (APP, "        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", "        pingoRestoreAccounts(accountManager: accountManager)\n        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", 1),
 
     # --- The badge behind the camera cutout

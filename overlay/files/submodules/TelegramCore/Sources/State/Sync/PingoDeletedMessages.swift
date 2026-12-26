@@ -9,15 +9,26 @@ public struct PingoDeletedMessages {
     /// Writes down that it was deleted. Returns an older message that has to go to make room.
     public let mark: (_ peer: Int64, _ namespace: Int32, _ id: Int32, _ time: Int32) -> (peer: Int64, namespace: Int32, id: Int32)?
 
+    /// Whether it was written down before.
+    public let isMarked: (_ peer: Int64, _ namespace: Int32, _ id: Int32) -> Bool
+
     public init(
         shouldKeep: @escaping (Bool, Bool, Bool, Bool) -> Bool,
-        mark: @escaping (Int64, Int32, Int32, Int32) -> (peer: Int64, namespace: Int32, id: Int32)?
+        mark: @escaping (Int64, Int32, Int32, Int32) -> (peer: Int64, namespace: Int32, id: Int32)?,
+        isMarked: @escaping (Int64, Int32, Int32) -> Bool
     ) {
         self.shouldKeep = shouldKeep
         self.mark = mark
+        self.isMarked = isMarked
     }
 
     public nonisolated(unsafe) static var current: PingoDeletedMessages?
+}
+
+/// A kept message is one the server no longer has. Telegram compares channels and groups with the server when they are
+/// opened and would remove it then.
+func pingoIsKept(_ id: MessageId) -> Bool {
+    return PingoDeletedMessages.current?.isMarked(id.peerId.toInt64(), id.namespace, id.id) == true
 }
 
 extension ReplayContext {

@@ -29,6 +29,8 @@ func pingoConnect() {
             return nil
         }
         return (peer: old.peer, namespace: old.space, id: old.id)
+    }, isMarked: { peer, namespace, id in
+        return PingoCore.shared?.deletionTime(peer: peer, space: namespace, id: id) != nil
     })
 }
 

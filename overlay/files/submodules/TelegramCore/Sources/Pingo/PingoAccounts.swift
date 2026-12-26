@@ -79,6 +79,11 @@ public func pingoAddAccounts(accountManager: AccountManager<TelegramAccountManag
     }
 }
 
+/// The login keys of an open account.
+public func pingoAccountKeys(account: Account) -> Signal<AccountBackupData?, NoError> {
+    return accountBackupData(postbox: account.postbox)
+}
+
 /// Asks the server who the account belongs to: an account opened by its keys starts without its own name.
 public func pingoLoadOwnPeer(account: Account) -> Signal<Never, NoError> {
     return account.postbox.transaction { transaction -> Bool in
@@ -217,6 +222,8 @@ public func pingoBotToken(account: Account, botId: PeerId, username: String) -> 
             }
         }
     }
+    // Without a connection the search for BotFather would wait for ever.
+    |> timeout(60.0, queue: Queue.concurrentDefaultQueue(), alternate: .fail(.noToken))
 }
 
 private func pingoLogInBot(accountManager: AccountManager<TelegramAccountManagerTypes>, account: UnauthorizedAccount, token: String, mayMove: Bool) -> Signal<AccountBackupData, PingoBotError> {

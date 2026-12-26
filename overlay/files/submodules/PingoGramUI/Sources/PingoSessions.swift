@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import UniformTypeIdentifiers
 import Display
-import Postbox
 import SwiftSignalKit
 import TelegramCore
 import AccountContext
@@ -12,7 +11,7 @@ private extension PingoSession {
     init(_ data: AccountBackupData, peer: EnginePeer?) {
         var keys = data.additionalDatacenterKeys.mapValues { $0.key }
         keys[data.masterDatacenterId] = data.masterDatacenterKey
-        self.init(datacenter: data.masterDatacenterId, user: PeerId(data.peerId).id._internalGetInt64Value(), keys: keys)
+        self.init(datacenter: data.masterDatacenterId, user: EnginePeer.Id(data.peerId).id._internalGetInt64Value(), keys: keys)
         self.isBot = data.isBot == true
         if case let .user(user) = peer {
             self.name = [user.firstName, user.lastName].compactMap { $0 }.joined(separator: " ")
@@ -22,8 +21,8 @@ private extension PingoSession {
         }
     }
 
-    var peerId: PeerId {
-        return PeerId(namespace: Namespaces.Peer.CloudUser, id: PeerId.Id._internalFromInt64Value(self.user))
+    var peerId: EnginePeer.Id {
+        return EnginePeer.Id(namespace: Namespaces.Peer.CloudUser, id: EnginePeer.Id.Id._internalFromInt64Value(self.user))
     }
 
     var backup: AccountBackupData? {
@@ -47,7 +46,7 @@ private func openSessions(_ sharedContext: SharedAccountContext) -> Signal<[Ping
     return sharedContext.activeAccountsWithInfo
     |> mapToSignal { _, accounts -> Signal<[PingoSession], NoError> in
         return combineLatest(accounts.filter { !$0.account.testingEnvironment }.map { info -> Signal<PingoSession?, NoError> in
-            return accountBackupData(postbox: info.account.postbox)
+            return pingoAccountKeys(account: info.account)
             |> map { data -> PingoSession? in
                 return data.map { PingoSession($0, peer: info.peer) }
             }
@@ -99,7 +98,7 @@ public func pingoWatchAccounts(sharedContext: SharedAccountContext) {
             }
         }
         for user in known.swap(open).subtracting(open) {
-            PingoVault.remove(PeerId(user).id._internalGetInt64Value())
+            PingoVault.remove(EnginePeer.Id(user).id._internalGetInt64Value())
         }
     })
     let seen = Atomic<Set<AccountRecordId>>(value: [])
@@ -109,7 +108,7 @@ public func pingoWatchAccounts(sharedContext: SharedAccountContext) {
             if isNew {
                 let _ = seen.modify { $0.union([id]) }
                 let _ = pingoLoadOwnPeer(account: context.account).startStandalone()
-                PingoKeptMedia.restore(context.account.postbox.mediaBox)
+                PingoKeptMedia.restore(context.account)
             }
         }
     })
@@ -383,7 +382,7 @@ final class PingoSessions: NSObject, UIDocumentPickerDelegate {
         }
     }
 
-    private func enter(bot: PeerId, username: String) {
+    private func enter(bot: EnginePeer.Id, username: String) {
         self.enter(token: pingoBotToken(account: self.context.account, botId: bot, username: username))
     }
 
@@ -453,17 +452,17 @@ final class PingoSessions: NSObject, UIDocumentPickerDelegate {
 
 /// The space photos and videos of deleted messages take in all accounts, and the button that frees it.
 enum PingoDeletedMedia {
-    private static func boxes(_ context: AccountContext) -> Signal<[MediaBox], NoError> {
+    private static func accounts(_ context: AccountContext) -> Signal<[Account], NoError> {
         return context.sharedContext.activeAccountContexts
         |> take(1)
         |> map { _, accounts, _ in
-            return accounts.map { $0.1.account.postbox.mediaBox }
+            return accounts.map { $0.1.account }
         }
         |> deliverOn(Queue.concurrentDefaultQueue())
     }
 
     static func show(on page: PingoSettingsPage, context: AccountContext) {
-        let _ = (self.boxes(context)
+        let _ = (self.accounts(context)
         |> map { $0.reduce(Int64(0)) { $0 + PingoKeptMedia.size($1) } }
         |> deliverOnMainQueue).startStandalone(next: { [weak page] size in
             page?.deletedMedia = size == 0 ? "Пусто" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
@@ -477,7 +476,7 @@ enum PingoDeletedMedia {
         let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
         alert.addAction(UIAlertAction(title: "Удалить", style: .destructive) { [weak page] _ in
-            let _ = (self.boxes(context)
+            let _ = (self.accounts(context)
             |> map { $0.forEach { PingoKeptMedia.clear($0) } }
             |> deliverOnMainQueue).startStandalone(next: { _ in
                 if let page {
