@@ -824,16 +824,28 @@ public class ChatMessageBackground: ASDisplayNode {
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "import ChatMessageBackground\n",
      "import ChatMessageBackground\nimport PingoGram\n", 1),
     (ITEMS + "ChatMessageMediaBubbleContentNode/Sources/ChatMessageMediaBubbleContentNode.swift", "    private let interactiveImageNode: ChatMessageInteractiveMediaNode\n", "    public let interactiveImageNode: ChatMessageInteractiveMediaNode\n", 1),
-    # Stickers stand in a drift; round videos have snow along the top.
+    # Snow follows a sticker's outline; round videos have snow along the top.
     *[(ITEMS + name + "/BUILD", "    deps = [\n", "    deps = [\n        \"//submodules/PingoGram\",\n", 1)
       for name in ("ChatMessageStickerItemNode", "ChatMessageAnimatedStickerItemNode", "ChatMessageInteractiveInstantVideoNode")],
     *[(ITEMS + name + "/Sources/" + name + ".swift", "import StaticGlassBackground\n", "import StaticGlassBackground\nimport PingoGram\n", 1)
       for name in ("ChatMessageStickerItemNode", "ChatMessageAnimatedStickerItemNode", "ChatMessageInteractiveInstantVideoNode")],
     *[(ITEMS + name + "/Sources/" + name + ".swift", "                    dateAndStatusApply(animation)\n                    if case .customChatContents", """                    dateAndStatusApply(animation)
                     let pingoId = item.message.id
-                    PingoSnowCapView.show([PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .foot, frame: """ + frame + """, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 }, on: strongSelf.contextSourceNode.contentNode.view, below: strongSelf.dateAndStatusNode.view)
+""" + ("                    let pingoFrame = animationNodeFrame\n" if frame == "pingoFrame" else "") + """                    PingoSnowCapView.show([PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .sticker(picture: { [weak strongSelf] in
+                        guard let strongSelf else {
+                            return nil
+                        }
+""" + picture + """
+                    }), frame: """ + frame + """, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 }, on: strongSelf.contextSourceNode.contentNode.view, below: strongSelf.dateAndStatusNode.view)
                     if case .customChatContents""", 1)
-      for name, frame in (("ChatMessageStickerItemNode", "updatedImageFrame"), ("ChatMessageAnimatedStickerItemNode", "animationNodeFrame"))],
+      for name, frame, picture in (
+          ("ChatMessageStickerItemNode", "updatedImageFrame", """                        return PingoSnowCapView.image(strongSelf.imageNode.contents).map { ($0, strongSelf.imageNode.frame, false) }"""),
+          ("ChatMessageAnimatedStickerItemNode", "pingoFrame", """                        let isMirrored = incoming && strongSelf.telegramFile?.isPremiumSticker == true
+                        if let image = (strongSelf.animationNode as? AnimatedStickerNode)?.currentFrameImage?.cgImage {
+                            return (image, pingoFrame, isMirrored)
+                        }
+                        return PingoSnowCapView.image(strongSelf.imageNode.contents).map { ($0, strongSelf.imageNode.frame, isMirrored) }"""),
+      )],
     (ITEMS + "ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift", "                    dateAndStatusApply(animation)\n                    switch layoutData {\n", """                    dateAndStatusApply(animation)
                     let pingoId = item.message.id
                     let pingoIsBare = statusDisplayType == .free || item.bubbleStyle.isBubbleless

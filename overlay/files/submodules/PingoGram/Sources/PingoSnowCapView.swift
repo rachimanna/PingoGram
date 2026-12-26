@@ -9,8 +9,8 @@ public struct PingoSnow {
         case photo(tight: Bool)
         /// Along the top of a round video.
         case circle
-        /// A sticker has no edge to lie on, so it stands in a drift.
-        case foot
+        /// Along the sticker's own outline. `picture` gives what is drawn now and where, nil while it is loading.
+        case sticker(picture: () -> (image: CGImage, frame: CGRect, isMirrored: Bool)?)
     }
 
     public let place: Place
@@ -58,6 +58,29 @@ public final class PingoSnowCapView: UIView {
     private nonisolated(unsafe) static var played = Set<String>()
     private nonisolated(unsafe) static var lastFalls: [CFTimeInterval] = []
 
+    private final class Sticker {
+        let snow: CGImage?
+        /// The sticker inside its row's frame.
+        let frame: CGRect
+        /// How large the picture was: a preview is replaced by a better one.
+        let width: Int
+
+        init(snow: CGImage?, frame: CGRect, width: Int) {
+            self.snow = snow
+            self.frame = frame
+            self.width = width
+        }
+    }
+
+    private static let stickers: NSCache<NSString, Sticker> = {
+        let cache = NSCache<NSString, Sticker>()
+        cache.countLimit = 40
+        return cache
+    }()
+    private static let queue = DispatchQueue(label: "app.pingogram.sticker-snow", qos: .userInitiated)
+    /// The sticker this view shows now; rows are reused while a picture is being made.
+    private var sticker: String?
+
     private var drawn: (size: CGSize, shape: UIImage)?
     private let cap = CALayer()
     private let parts = [CALayer(), CALayer(), CALayer()]
@@ -93,6 +116,10 @@ public final class PingoSnowCapView: UIView {
 
     private func show(_ snow: PingoSnow) {
         let size = snow.frame.size
+        if case .sticker = snow.place {
+        } else {
+            self.sticker = nil
+        }
         switch snow.place {
         case let .bubble(shape):
             self.update(size: size, shape: shape, isDark: snow.isDark, message: snow.message, deletedAt: snow.deletedAt)
@@ -103,18 +130,77 @@ public final class PingoSnowCapView: UIView {
         case .circle:
             // Drawn around a circle of 212 points, with 16 points of room on each side.
             let scale = size.width / 212
-            self.drawWhole("pingo-cap-round@3x", size: size, frame: CGRect(x: -16 * scale, y: -16 * scale, width: 244 * scale, height: 80 * scale))
+            self.drawWhole("pingo-cap-round@3x", frame: CGRect(x: -16 * scale, y: -16 * scale, width: 244 * scale, height: 80 * scale))
             self.settleOnce(width: size.width, ground: 0, isDark: snow.isDark, message: snow.message, deletedAt: snow.deletedAt)
-        case .foot:
-            // 148 by 36 points; its ground is 29 points down.
-            let width = min(max(size.width * 0.8, 60), 170), scale = width / 148
-            self.drawWhole("pingo-drift@3x", size: size, frame: CGRect(x: (size.width - width) / 2, y: size.height - 29 * scale, width: width, height: 36 * scale))
-            self.settleOnce(width: size.width, ground: size.height - 14 * scale, isDark: snow.isDark, message: snow.message, deletedAt: snow.deletedAt)
+        case let .sticker(picture):
+            if self.sticker != snow.message {
+                self.sticker = snow.message
+                withoutAnimation { self.cap.isHidden = true }
+            }
+            self.showSticker(snow, picture: picture, attempts: 12)
         }
         withoutAnimation { self.frame = snow.frame }
     }
 
-    private func drawWhole(_ name: String, size: CGSize, frame: CGRect) {
+    /// What a node shows, when that is an ordinary picture.
+    public static func image(_ contents: Any?) -> CGImage? {
+        guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
+            return nil
+        }
+        return (contents as! CGImage)
+    }
+
+    private func showSticker(_ snow: PingoSnow, picture: @escaping () -> (image: CGImage, frame: CGRect, isMirrored: Bool)?, attempts: Int) {
+        let key = snow.message as NSString
+        let ready = PingoSnowCapView.stickers.object(forKey: key)
+        if let ready {
+            self.apply(ready, snow)
+        }
+        guard let current = picture() else {
+            if ready == nil {
+                // Still loading. A dice or a line of emoji never has a picture and gets a drift instead.
+                guard attempts > 0 else {
+                    return self.apply(Sticker(snow: nil, frame: .zero, width: 0), snow)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    if let self, self.sticker == snow.message, self.superview != nil {
+                        self.showSticker(snow, picture: picture, attempts: attempts - 1)
+                    }
+                }
+            }
+            return
+        }
+        guard ready?.width != current.image.width else {
+            return
+        }
+        PingoSnowCapView.queue.async { [weak self] in
+            let sticker = Sticker(snow: PingoStickerSnow.draw(on: current.image, isMirrored: current.isMirrored), frame: current.frame.offsetBy(dx: -snow.frame.minX, dy: -snow.frame.minY), width: current.image.width)
+            PingoSnowCapView.stickers.setObject(sticker, forKey: key)
+            DispatchQueue.main.async {
+                if let self, self.sticker == snow.message {
+                    self.apply(sticker, snow)
+                }
+            }
+        }
+    }
+
+    private func apply(_ sticker: Sticker, _ snow: PingoSnow) {
+        let size = snow.frame.size, ground: CGFloat
+        if let picture = sticker.snow {
+            let unit = sticker.frame.height / CGFloat(PingoStickerSnow.side), above = unit * CGFloat(PingoStickerSnow.above)
+            self.drawWhole(nil, frame: CGRect(x: sticker.frame.minX, y: sticker.frame.minY - above, width: sticker.frame.width, height: sticker.frame.height + above))
+            withoutAnimation { self.parts[0].contents = picture }
+            ground = sticker.frame.minY + size.height * 0.12
+        } else {
+            // 148 by 36 points; its ground is 29 points down.
+            let width = min(max(size.width * 0.8, 60), 170), scale = width / 148
+            self.drawWhole("pingo-drift@3x", frame: CGRect(x: (size.width - width) / 2, y: size.height - 29 * scale, width: width, height: 36 * scale))
+            ground = size.height - 14 * scale
+        }
+        self.settleOnce(width: size.width, ground: ground, isDark: snow.isDark, message: snow.message, deletedAt: snow.deletedAt)
+    }
+
+    private func drawWhole(_ name: String?, frame: CGRect) {
         self.drawn = nil
         withoutAnimation {
             self.cap.isHidden = false
@@ -125,7 +211,11 @@ public final class PingoSnowCapView: UIView {
             self.parts[0].contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             self.parts[0].frame = CGRect(origin: .zero, size: frame.size)
         }
-        self.fill(self.parts[0], name)
+        if let name {
+            self.fill(self.parts[0], name)
+        } else {
+            self.parts[0].name = nil
+        }
     }
 
     /// `shape` is the bubble's own outline, one point larger than `size` on each side.
