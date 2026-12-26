@@ -70,14 +70,14 @@ pub unsafe extern "C" fn pingo_settings_import(h: *const Pingo, p: *const u8, le
 }
 
 /// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID, 3 snow in chats, 4 session copies,
-/// 5 keep one-time media, 6 keep stories, 7 ignore "restrict saving content".
+/// 5 keep one-time media, 6 keep stories, 7 ignore "restrict saving content", 8 Pingo on the message field.
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_get(h: *const Pingo, which: u32) -> bool {
-    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, 5 => s.keep_oneshot, 6 => s.keep_stories, 7 => s.ignore_protected, _ => false }) }
+    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, 5 => s.keep_oneshot, 6 => s.keep_stories, 7 => s.ignore_protected, 8 => !s.chat_pet_off, _ => false }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool) {
-    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, _ => {} }) }
+    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, 8 => s.chat_pet_off = !on, _ => {} }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_icon_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.icon) } }

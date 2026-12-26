@@ -205,6 +205,7 @@ public final class PingoSettingsPage: PingoPage {
             ],
             [
                 PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
+                PingoRow(title: "Пинго в чате", subtitle: "Катается по строке ввода", trailing: .toggle(core.isOn(.chatPet))),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
             ],
@@ -263,6 +264,9 @@ public final class PingoSettingsPage: PingoPage {
             return
         case (2, 0):
             self.core.set(.chatSnow, on: on)
+        case (2, 1):
+            self.core.set(.chatPet, on: on)
+            NotificationCenter.default.post(name: PingoChatPet.changed, object: nil)
         case (3, 0):
             self.core.set(.keepOneshot, on: on)
         case (3, 1):

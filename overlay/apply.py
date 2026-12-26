@@ -24,6 +24,7 @@ SPLASH = "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashControll
 BACKGROUND = "submodules/ChatMessageBackground/"
 BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
 CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
+INPUT = "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/"
 CORE = "submodules/TelegramCore/Sources/"
 VALIDATION = CORE + "State/HistoryViewStateValidation.swift"
 BACKUP = CORE + "SyncCore/SyncCore_AccountBackupDataAttribute.swift"
@@ -906,6 +907,44 @@ public class ChatMessageBackground: ASDisplayNode {
     (CHAT, "        transition.updateFrame(node: self.contentDimNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: apparentInputBackgroundFrame.origin.y)))\n",
      """        transition.updateFrame(node: self.contentDimNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: apparentInputBackgroundFrame.origin.y)))
         self.updatePingoSnow(area: CGRect(x: 0.0, y: navigationBarHeight, width: layout.size.width, height: apparentInputBackgroundFrame.origin.y - navigationBarHeight), height: layout.size.height - navigationBarHeight, transition: transition)
+""", 1),
+
+    # --- Pingo on the message field. Only the chat's own field has him: stories and live comments use the same panel.
+    (CHAT, "        self.textInputPanelNode?.mediaItemViewFactory = { items, existing in\n",
+     "        self.textInputPanelNode?.pingoIsWelcome = true\n        self.textInputPanelNode?.mediaItemViewFactory = { items, existing in\n", 1),
+    (INPUT + "BUILD", """    deps = [
+        "//submodules/TelegramUI/Components/AgentConnectScreen",
+""",
+     """    deps = [
+        "//submodules/PingoGram",
+        "//submodules/TelegramUI/Components/AgentConnectScreen",
+""", 1),
+    (INPUT + "Sources/ChatTextInputPanelNode.swift", "import RichTextEditorCore\n", "import RichTextEditorCore\nimport PingoGram\n", 1),
+    (INPUT + "Sources/ChatTextInputPanelNode.swift", "    private let accessoryPanelContainer: UIView\n",
+     """    private let accessoryPanelContainer: UIView
+    public var pingoIsWelcome = false
+    private var pingoPet: PingoChatPet?
+
+    private func updatePingo(field: CGRect, isBusy: Bool, transition: ContainedViewLayoutTransition) {
+        guard self.pingoIsWelcome else {
+            return
+        }
+        let frame = CGRect(x: field.minX + 8.0, y: field.minY - PingoChatPet.height, width: max(0.0, field.width - 16.0), height: PingoChatPet.height)
+        let pet: PingoChatPet
+        if let current = self.pingoPet {
+            pet = current
+            transition.updateFrame(view: pet, frame: frame)
+        } else {
+            pet = PingoChatPet(frame: frame)
+            self.pingoPet = pet
+            self.view.insertSubview(pet, belowSubview: self.glassBackgroundContainer)
+        }
+        pet.update(width: frame.width, isBusy: isBusy)
+    }
+""", 1),
+    (INPUT + "Sources/ChatTextInputPanelNode.swift", "        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)\n",
+     """        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)
+        self.updatePingo(field: textInputContainerBackgroundFrame, isBusy: isRecording || isAgentLayout || !interfaceState.inputQueryResults.isEmpty, transition: transition)
 """, 1),
 ]
 
