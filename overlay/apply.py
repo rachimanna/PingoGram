@@ -758,22 +758,6 @@ EDITS = [
     (STORY + "StoryItemSetContainerComponent.swift", "                    } else if !component.slice.item.storyItem.isForwardingDisabled {\n                        let saveText", "                    } else if !component.slice.item.storyItem.pingoIsCaptureProtected {\n                        let saveText", 1),
     (PROFILE + "PeerInfoVisualMediaPaneNode/Sources/PeerInfoStoryPaneNode.swift", "if let item = item as? VisualMediaItem, item.story.isForwardingDisabled {", "if let item = item as? VisualMediaItem, item.story.pingoIsCaptureProtected {", 1),
 
-    # --- Ghost mode: what the server is not told. A request that leaves a trace is left out where it is made, and
-    # what waits for its answer goes on as if it had come.
-    (CORE + "State/ManagedAccountPresence.swift", "            let timer = SignalKitTimer(timeout: 30.0,", "            let isGhost = PingoGhost.hides(.online)\n            let timer = SignalKitTimer(timeout: isGhost ? 10.0 : 30.0,", 1),
-    (CORE + "State/ManagedAccountPresence.swift", "updateStatus(offline: .boolFalse)", "updateStatus(offline: isGhost ? .boolTrue : .boolFalse)", 1),
-    (CORE + "State/ManagedLocalInputActivities.swift", "            if peerId == accountPeerId {\n                return .complete()\n", "            if peerId == accountPeerId || PingoGhost.hides(activity) {\n                return .complete()\n", 1),
-    (CORE + "State/ManagedSynchronizeViewStoriesOperations.swift", "    guard let inputPeer = apiInputPeer(peer) else {\n", "    guard !PingoGhost.hides(.stories), let inputPeer = apiInputPeer(peer) else {\n", 1),
-    (CORE + "TelegramEngine/Messages/Stories.swift", "            return account.network.request(Api.functions.stories.incrementStoryViews(", "            if PingoGhost.hides(.stories) {\n                return .complete()\n            }\n            return account.network.request(Api.functions.stories.incrementStoryViews(", 1),
-    (CORE + "State/ManagedSynchronizeConsumeMessageContentsOperations.swift", "-> Signal<Void, NoError> {\n    if peerId.namespace == Namespaces.Peer.CloudUser", "-> Signal<Void, NoError> {\n    if PingoGhost.hides(.read) {\n        return .complete()\n    }\n    if peerId.namespace == Namespaces.Peer.CloudUser", 1),
-    (CORE + "State/PendingThreadReads.swift", "            sent = .single(Void())\n        case let .discussion", "            sent = .single(Void())\n        case .some where PingoGhost.hides(.read):\n            sent = .single(Void())\n        case let .discussion", 1),
-    (CORE + "State/SynchronizePeerReadState.swift", "        if maxIncomingReadIndex.timestamp <= 0 {\n            return .single(readState)", "        if maxIncomingReadIndex.timestamp <= 0 || PingoGhost.hides(.read) {\n            return .single(readState)", 1),
-    (CORE + "State/SynchronizePeerReadState.swift", "                    if markedUnread {\n                        pushSignal = pushSignal\n", "                    if PingoGhost.hides(.read) {\n                        pushSignal = .complete()\n                    }\n                    if markedUnread {\n                        pushSignal = pushSignal\n", 2),
-    (CORE + "State/Core/SyncCoreReadStateExecutors.swift", "= readState, maxIncomingReadIndex.timestamp > 0 else {", "= readState, maxIncomingReadIndex.timestamp > 0, !PingoGhost.hides(.read) else {", 1),
-    (CORE + "State/Core/SyncCoreReadStateExecutors.swift", "            switch inputPeer {\n            case let .inputPeerChannel(inputPeerChannelData):\n                read =", "            switch inputPeer {\n            case _ where PingoGhost.hides(.read):\n                read = .single(Void())\n            case let .inputPeerChannel(inputPeerChannelData):\n                read =", 1),
-    (CORE + "State/Core/SyncCoreReadStateExecutors.swift", "        case let .discussion(inputPeer)?:\n            sent =", "        case .some where PingoGhost.hides(.read):\n            sent = .single(Void())\n        case let .discussion(inputPeer)?:\n            sent =", 1),
-    (CORE + "TelegramEngine/Messages/MarkAllChatsAsRead.swift", "        guard let result = result else {\n", "        guard !PingoGhost.hides(.read), let result = result else {\n", 1),
-
     # --- Protected chats: screenshots, copying and saving. Forwarding asks for the real flag, because the server
     # refuses to forward from there whatever the app shows.
     (CORE + "Utils/MessageUtils.swift", "    func isCopyProtected() -> Bool {\n", """    func isCopyProtected() -> Bool {

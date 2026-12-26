@@ -32,7 +32,6 @@ private final class PingoScreen: ViewController {
         case seal
         case voice
         case update
-        case ghost
         case sessions(PingoSessions.Kind)
     }
 
@@ -41,7 +40,6 @@ private final class PingoScreen: ViewController {
     private var page: PingoPage?
     private var sessions: PingoSessions?
     private var updates: PingoUpdateSections?
-    private var ghost: PingoGhostSections?
     private var isDark: Bool
     private var presentationDataDisposable: Disposable?
 
@@ -101,8 +99,6 @@ private final class PingoScreen: ViewController {
                         kind = .voice
                     case .update:
                         kind = .update
-                    case .ghost:
-                        kind = .ghost
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -126,10 +122,6 @@ private final class PingoScreen: ViewController {
             case .update:
                 let sections = PingoSectionsPage(title: "Обновление", isDark: self.isDark)
                 self.updates = PingoUpdateSections(page: sections)
-                page = sections
-            case .ghost:
-                let sections = PingoSectionsPage(title: "Режим призрака", isDark: self.isDark)
-                self.ghost = PingoGhostSections(page: sections, core: core)
                 page = sections
             case .voice:
                 page = PingoVoicePage(core: core, isDark: self.isDark)
