@@ -1,70 +1,72 @@
 import UIKit
 
-/// The whole screen when a newer PingoGram is out: Pingo has walked over the snow to say so, and what is new stands on
-/// the same snow under him.
+/// A small window over the chats when a newer PingoGram is out: Pingo stands on the snow and says so, and under him is
+/// everything that was added and fixed.
 public final class PingoUpdateScreen: UIViewController {
-    /// Comes after the screen is gone.
+    /// Comes after the window is gone.
     public var update: (() -> Void)?
     public var later: (() -> Void)?
 
-    private let photo = UIImageView(), snow = PingoSnowView(.page), scroll = UIScrollView()
-    private let sky = CAGradientLayer(), ground = CAGradientLayer(), shade = CAGradientLayer(), tracks = CAShapeLayer(), pet = CALayer()
-    private let heading = UILabel()
+    private let card = UIView(), scene = UIView(), photo = UIImageView()
+    private let ground = CAGradientLayer(), shade = CAGradientLayer(), pet = CALayer()
+    private let heading = UILabel(), scroll = UIScrollView(), edges = CAGradientLayer(), list = UIView()
     private let rows: [Row]
-    /// The buttons stay in place while a long list goes under them.
-    private let bar = UIView(), barEdge = CAGradientLayer()
-    private let updateButton = UIButton(type: .custom), laterButton = UIButton(type: .system)
+    private let updateButton = UIButton(type: .custom), laterButton = UIButton(type: .custom)
 
     /// His poses in the picture: a hop, then looking around.
     private static let poses = 26, cell = CGSize(width: 42, height: 36), hop = 8 ..< 16, rest = 16 ..< 26
-    /// How tall he is himself, in his own pixels.
-    private static let tall: CGFloat = 30
     /// Where the open snow begins in the photo, from its top.
     private static let horizon: CGFloat = 0.695
 
-    /// One line of what is new, or the name of a list.
+    /// One line of what is new, or the name of a list or of a part of it.
     private final class Row: UIView {
-        enum Kind { case name, added, fixed }
+        enum Kind { case list, part, added, fixed }
 
         let kind: Kind
-        let icon = UIImageView(), title = UILabel(), text = UILabel()
+        private let icon = UIImageView(), dot = UIView(), title = UILabel(), text = UILabel()
+        /// How many lines the list has; stands after its name.
+        private let name: String, count: Int
 
-        init(_ kind: Kind, _ title: String, text: String = "", icon: String = "checkmark") {
+        init(_ kind: Kind, _ title: String, text: String = "", icon: String = "", count: Int = 0) {
             self.kind = kind
+            self.name = title
+            self.count = count
             super.init(frame: .zero)
-            self.icon.image = Row.picture(icon, size: kind == .added ? 21 : 16)
-            self.icon.contentMode = .center
-            self.icon.isHidden = kind == .name
             let font: UIFont
             switch kind {
-            case .name: font = .systemFont(ofSize: 20, weight: .bold)
-            case .added: font = .systemFont(ofSize: 17, weight: .semibold)
-            case .fixed: font = .systemFont(ofSize: 17)
+            case .list: font = .systemFont(ofSize: 17, weight: .bold)
+            case .part, .added: font = .systemFont(ofSize: 15, weight: .semibold)
+            case .fixed: font = .systemFont(ofSize: 15)
             }
             self.title.text = title
-            self.title.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: font, maximumPointSize: 30)
             self.text.text = text
-            self.text.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15), maximumPointSize: 25)
-            for label in [self.title, self.text] {
+            for (label, font) in [(self.title, font), (self.text, .systemFont(ofSize: 15))] {
+                label.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: font, maximumPointSize: 28)
                 label.numberOfLines = 0
                 self.addSubview(label)
             }
-            self.addSubview(self.icon)
+            if kind == .added {
+                self.icon.image = Row.picture(icon)
+                self.icon.contentMode = .center
+                self.addSubview(self.icon)
+            } else if kind == .fixed {
+                self.dot.layer.cornerRadius = 2
+                self.addSubview(self.dot)
+            }
             self.isAccessibilityElement = true
-            self.accessibilityLabel = text.isEmpty ? title : "\(title). \(text)"
-            self.accessibilityTraits = kind == .name ? .header : .staticText
+            self.accessibilityLabel = title + (count > 0 ? ": \(count)" : "") + (text.isEmpty ? "" : ". \(text)")
+            self.accessibilityTraits = kind == .list || kind == .part ? .header : .staticText
         }
 
         required init?(coder: NSCoder) { return nil }
 
         /// Apple has no ghost.
-        private static func picture(_ name: String, size: CGFloat) -> UIImage? {
+        private static func picture(_ name: String) -> UIImage? {
             guard name == "ghost" else {
-                let shape = UIImage.SymbolConfiguration(pointSize: size, weight: .regular)
+                let shape = UIImage.SymbolConfiguration(pointSize: 18, weight: .regular)
                 return UIImage(systemName: name, withConfiguration: shape) ?? UIImage(systemName: "sparkles", withConfiguration: shape)
             }
-            return UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { context in
-                context.cgContext.scaleBy(x: 26 / 24, y: 26 / 24)
+            return UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24)).image { _ in
                 let body = UIBezierPath()
                 body.move(to: CGPoint(x: 5, y: 20))
                 body.addLine(to: CGPoint(x: 5, y: 10.5))
@@ -86,45 +88,60 @@ public final class PingoUpdateScreen: UIViewController {
         /// The space over it.
         var gap: CGFloat {
             switch self.kind {
-            case .name: return 22
-            case .added: return 12
-            case .fixed: return 8
+            case .list: return 20
+            case .part: return 12
+            case .added: return 10
+            case .fixed: return 4
             }
         }
 
-        func layOut(width: CGFloat, isShort: Bool) -> CGFloat {
-            let left: CGFloat = self.kind == .name ? 0 : 42
-            func height(_ label: UILabel) -> CGFloat {
-                return ceil(label.sizeThatFits(CGSize(width: width - left, height: .greatestFiniteMagnitude)).height)
+        func apply(strong: UIColor, soft: UIColor, accent: UIColor) {
+            self.title.textColor = self.kind == .fixed ? soft : strong
+            self.text.textColor = soft
+            self.icon.tintColor = accent
+            self.dot.backgroundColor = accent
+            if self.count > 0 {
+                let title = NSMutableAttributedString(string: self.name, attributes: [.foregroundColor: strong])
+                title.append(NSAttributedString(string: "  \(self.count)", attributes: [.foregroundColor: accent]))
+                self.title.attributedText = title
             }
-            let hasText = !isShort && self.text.text?.isEmpty == false
-            let titleHeight = height(self.title), textHeight = hasText ? height(self.text) : 0
+        }
+
+        func layOut(width: CGFloat) -> CGFloat {
+            let left: CGFloat = self.kind == .added ? 36 : (self.kind == .fixed ? 14 : 0)
+            func height(_ label: UILabel) -> CGFloat {
+                return label.text?.isEmpty == false ? ceil(label.sizeThatFits(CGSize(width: width - left, height: .greatestFiniteMagnitude)).height) : 0
+            }
+            let titleHeight = height(self.title), textHeight = height(self.text)
             self.title.frame = CGRect(x: left, y: 0, width: width - left, height: titleHeight)
-            self.text.isHidden = !hasText
             self.text.frame = CGRect(x: left, y: titleHeight, width: width - left, height: textHeight)
-            let whole = titleHeight + textHeight
-            self.icon.frame = CGRect(x: 0, y: floor((min(whole, 44) - 28) / 2), width: 28, height: 28)
-            return whole
+            self.icon.frame = CGRect(x: 0, y: 1, width: 24, height: 24)
+            self.dot.frame = CGRect(x: 2, y: floor(self.title.font.lineHeight / 2) - 1, width: 4, height: 4)
+            return titleHeight + textHeight
         }
     }
 
     public init(version: PingoUpdate.Version) {
         var rows: [Row] = []
-        if let news = version.news, !news.added.isEmpty || !news.fixed.isEmpty {
+        if let news = version.news {
             if !news.added.isEmpty {
-                rows.append(Row(.name, "Добавилось"))
+                rows.append(Row(.list, "Добавилось"))
                 rows += news.added.map { Row(.added, $0.title, text: $0.text, icon: $0.icon) }
             }
             if !news.fixed.isEmpty {
-                rows.append(Row(.name, "Исправлено"))
-                rows += news.fixed.map { Row(.fixed, $0) }
+                rows.append(Row(.list, "Исправлено", count: news.fixed.reduce(0) { $0 + $1.what.count }))
+                for part in news.fixed {
+                    rows.append(Row(.part, part.about))
+                    rows += part.what.map { Row(.fixed, $0) }
+                }
             }
-        } else {
+        }
+        if rows.isEmpty {
             rows.append(Row(.added, "Чаты и настройки останутся", text: "Поставьте поверх этой версии, не удаляя PingoGram", icon: "checkmark.circle"))
         }
         self.rows = rows
         super.init(nibName: nil, bundle: nil)
-        self.modalPresentationStyle = .fullScreen
+        self.modalPresentationStyle = .overFullScreen
         self.modalTransitionStyle = .crossDissolve
     }
 
@@ -138,16 +155,18 @@ public final class PingoUpdateScreen: UIViewController {
         return self.traitCollection.userInterfaceIdiom == .pad ? .all : .portrait
     }
 
-    /// The title stands on a dark sky in both looks.
-    override public var preferredStatusBarStyle: UIStatusBarStyle {
-        return .lightContent
-    }
-
     override public func viewDidLoad() {
         super.viewDidLoad()
-        self.scroll.contentInsetAdjustmentBehavior = .never
-                self.scroll.alwaysBounceVertical = false
+        self.view.backgroundColor = color(0x050c1c, 0.5)
+        self.view.accessibilityViewIsModal = true
+        self.card.layer.cornerRadius = 28
+        self.card.layer.cornerCurve = .continuous
+        self.card.clipsToBounds = true
+        self.view.addSubview(self.card)
+
+        self.scene.clipsToBounds = true
         self.photo.contentMode = .scaleToFill
+        self.scene.addSubview(self.photo)
         self.shade.type = .radial
         self.shade.startPoint = CGPoint(x: 0.5, y: 0.5)
         self.shade.endPoint = CGPoint(x: 1, y: 1)
@@ -156,38 +175,40 @@ public final class PingoUpdateScreen: UIViewController {
         PingoAssets.load("pingo-pixel", "png") { [weak self] picture in
             withoutAnimation { self?.pet.contents = picture }
         }
-        self.view.addSubview(self.scroll)
-        self.scroll.addSubview(self.photo)
-        for layer in [self.ground, self.sky, self.tracks, self.shade, self.pet] {
-            self.scroll.layer.addSublayer(layer)
+        for layer in [self.ground, self.shade, self.pet] {
+            self.scene.layer.addSublayer(layer)
         }
 
         self.heading.text = "У меня новое обновление"
-        self.heading.font = UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 36, weight: .bold), maximumPointSize: 46)
-        self.heading.textColor = .white
+        self.heading.font = .systemFont(ofSize: 23, weight: .bold)
         self.heading.textAlignment = .center
-        self.heading.numberOfLines = 0
+        self.heading.adjustsFontSizeToFitWidth = true
+        self.heading.minimumScaleFactor = 0.7
         self.heading.accessibilityTraits = .header
-        self.scroll.addSubview(self.heading)
+
+        self.scroll.contentInsetAdjustmentBehavior = .never
+        self.scroll.showsVerticalScrollIndicator = true
         self.rows.forEach { self.scroll.addSubview($0) }
+        // The list melts away at both ends, so it is clear that it goes on.
+        self.edges.colors = [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
+        self.list.layer.mask = self.edges
+        self.list.addSubview(self.scroll)
 
         self.updateButton.setTitle("Обновить", for: .normal)
         self.updateButton.setTitleColor(.white, for: .normal)
-        self.updateButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
         self.updateButton.backgroundColor = color(0x0068cf)
-        self.updateButton.layer.cornerRadius = 26
         self.updateButton.addTarget(self, action: #selector(self.updatePressed), for: .touchUpInside)
-        self.updateButton.addTarget(self, action: #selector(self.down), for: [.touchDown, .touchDragEnter])
-        self.updateButton.addTarget(self, action: #selector(self.up), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         self.laterButton.setTitle("Позже", for: .normal)
-        self.laterButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .medium)
         self.laterButton.addTarget(self, action: #selector(self.laterPressed), for: .touchUpInside)
-        self.bar.layer.addSublayer(self.barEdge)
-        self.bar.addSubview(self.updateButton)
-        self.bar.addSubview(self.laterButton)
-        self.view.addSubview(self.snow)
-        self.view.addSubview(self.bar)
-
+        for button in [self.laterButton, self.updateButton] {
+            button.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+            button.layer.cornerRadius = 24
+            button.addTarget(self, action: #selector(self.down(_:)), for: [.touchDown, .touchDragEnter])
+            button.addTarget(self, action: #selector(self.up(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
+        }
+        for view in [self.scene, self.heading, self.list, self.laterButton, self.updateButton] {
+            self.card.addSubview(view)
+        }
         for name in [UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(self.lookAround), name: name, object: nil)
         }
@@ -202,22 +223,17 @@ public final class PingoUpdateScreen: UIViewController {
 
     private func applyStyle() {
         let isDark = self.traitCollection.userInterfaceStyle == .dark
-        let snow = isDark ? color(0x22335a) : color(0xeef2f9), accent = isDark ? color(0x7db8ff) : color(0x0062c4)
-        self.view.backgroundColor = snow
-        self.bar.backgroundColor = snow
-        for row in self.rows {
-            row.icon.tintColor = accent
-            row.title.textColor = isDark ? .white : color(0x0b1a33)
-            row.text.textColor = isDark ? color(0xb9c9e6) : color(0x47587a)
-        }
-        self.laterButton.tintColor = accent
+        let snow = isDark ? color(0x22335a) : color(0xeef2f9), strong = isDark ? UIColor.white : color(0x0b1a33)
+        self.card.backgroundColor = snow
+        self.heading.textColor = strong
+        self.rows.forEach { $0.apply(strong: strong, soft: isDark ? color(0xb9c9e6) : color(0x47587a), accent: isDark ? color(0x7db8ff) : color(0x0062c4)) }
+        self.laterButton.backgroundColor = isDark ? color(0x33487a) : color(0xd9e3f2)
+        self.laterButton.setTitleColor(strong, for: .normal)
+        self.scroll.indicatorStyle = isDark ? .white : .black
         withoutAnimation {
-            self.barEdge.colors = [snow.withAlphaComponent(0).cgColor, snow.cgColor]
             self.ground.colors = [snow.withAlphaComponent(0).cgColor, snow.cgColor]
-            self.sky.colors = [color(0x0a1c40, isDark ? 0.4 : 0.45).cgColor, color(0x0a1c40, 0).cgColor]
             let shade: UInt32 = isDark ? 0x060c1e : 0x345082
             self.shade.colors = [color(shade, isDark ? 0.55 : 0.38).cgColor, color(shade, 0).cgColor]
-            self.tracks.fillColor = (isDark ? color(0x131f3d) : color(0x9db1cf, 0.9)).cgColor
         }
         PingoAssets.photo("pingo-winter-\(isDark ? "dark" : "light")") { [weak self] photo in
             self?.photo.image = photo
@@ -230,69 +246,48 @@ public final class PingoUpdateScreen: UIViewController {
         guard bounds.width > 0 else {
             return
         }
-        self.scroll.frame = bounds
-        self.snow.frame = bounds
-        self.snow.update(size: bounds.size, style: PingoStyle(isDark: self.traitCollection.userInterfaceStyle == .dark))
+        let width = min(bounds.width - insets.left - insets.right - 32, 380), isSmall = bounds.height < 600
+        let sceneHeight: CGFloat = isSmall ? 100 : 132, dot: CGFloat = isSmall ? 2 : 3
+        let listTop = sceneHeight + 4 + 28 + 2, buttonsHeight: CGFloat = 12 + 48 + 16
 
-        let width = min(bounds.width - insets.left - insets.right - 48, 400), x = floor((bounds.width - width) / 2)
-        let headingHeight = ceil(self.heading.sizeThatFits(CGSize(width: min(width, 300), height: .greatestFiniteMagnitude)).height)
-        let headingTop = insets.top + (bounds.height < 700 ? 8 : 24), bottom = max(insets.bottom, 16)
-        let barHeight = 52 + 4 + 44 + bottom
-        // On a short screen Pingo gets smaller and only the names of what is new stay. A long list scrolls.
-        var dot: CGFloat = 5, heights: [CGFloat] = [], low: CGFloat = 0, whole: CGFloat = 0
-        for (size, isShort) in [(5, false), (4, false), (4, true), (3, true), (4, false)] as [(CGFloat, Bool)] {
-            dot = size
-            heights = self.rows.map { $0.layOut(width: width, isShort: isShort) }
-            low = heights.reduce(0, +) + self.rows.dropFirst().reduce(0) { $0 + $1.gap } + 24 + barHeight
-            whole = headingTop + headingHeight + 12 + PingoUpdateScreen.tall * dot + 32 + low
-            if whole <= bounds.height {
-                break
-            }
-        }
-        let height = max(whole, bounds.height)
-        self.scroll.contentSize = CGSize(width: bounds.width, height: height)
-        self.heading.frame = CGRect(x: floor((bounds.width - min(width, 300)) / 2), y: headingTop, width: min(width, 300), height: headingHeight)
-
-        let feet = height - low - 32, line = feet - 7 * dot, middle = bounds.width / 2
-        var y = height - low
+        var y: CGFloat = 12
         for (i, row) in self.rows.enumerated() {
             y += i == 0 ? 0 : row.gap
-            row.frame = CGRect(x: x, y: y, width: width, height: heights[i])
-            y += heights[i]
+            let rowHeight = row.layOut(width: width - 40)
+            row.frame = CGRect(x: 20, y: y, width: width - 40, height: rowHeight)
+            y += rowHeight
         }
-        self.bar.frame = CGRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
-        self.scroll.verticalScrollIndicatorInsets.bottom = barHeight
-        self.place(self.updateButton, CGRect(x: x, y: 0, width: width, height: 52))
-        self.laterButton.frame = CGRect(x: x, y: 52 + 4, width: width, height: 44)
+        y += 20
+        // Never taller than a hand's reach on a big phone, and never past the notch on a small one.
+        let most = min(620, bounds.height - insets.top - insets.bottom - 32)
+        let height = min(listTop + y + buttonsHeight, most), listHeight = height - listTop - buttonsHeight
+        self.place(self.card, CGRect(x: floor((bounds.width - width) / 2), y: floor(insets.top + (bounds.height - insets.top - insets.bottom - height) / 2), width: width, height: height))
+        self.scene.frame = CGRect(x: 0, y: 0, width: width, height: sceneHeight)
+        self.heading.frame = CGRect(x: 16, y: sceneHeight + 4, width: width - 32, height: 28)
+        self.list.frame = CGRect(x: 0, y: listTop, width: width, height: listHeight)
+        self.scroll.frame = self.list.bounds
+        self.scroll.contentSize = CGSize(width: width, height: y)
+        self.scroll.alwaysBounceVertical = y > listHeight
+        self.scroll.verticalScrollIndicatorInsets = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 2)
+        let laterWidth = floor((width - 32 - 10) * 0.38), buttonsTop = height - 16 - 48
+        self.place(self.laterButton, CGRect(x: 16, y: buttonsTop, width: laterWidth, height: 48))
+        self.place(self.updateButton, CGRect(x: 16 + laterWidth + 10, y: buttonsTop, width: width - 32 - 10 - laterWidth, height: 48))
 
-        // The photo is moved so that its open snow is where he stands, and is never smaller than the screen.
-        let shape: CGFloat = 1704.0 / 786.0, tall = max(bounds.width * shape, line / PingoUpdateScreen.horizon)
-        self.photo.frame = CGRect(x: (bounds.width - tall / shape) / 2, y: line - tall * PingoUpdateScreen.horizon, width: tall / shape, height: tall)
+        // The photo is moved so that its open snow is where he stands.
+        let feet = sceneHeight - 10, tall = width * 1704 / 786
+        self.photo.frame = CGRect(x: 0, y: feet - 6 * dot - tall * PingoUpdateScreen.horizon, width: width, height: tall)
         withoutAnimation {
-            self.barEdge.frame = CGRect(x: 0, y: -24, width: bounds.width, height: 24)
-            self.sky.frame = CGRect(x: 0, y: 0, width: bounds.width, height: line * 0.8)
-            self.ground.frame = CGRect(x: 0, y: line + 30, width: bounds.width, height: max(0, max(height, self.photo.frame.maxY) - line - 30))
-            self.ground.locations = [0, NSNumber(value: Double(90 / max(90, self.ground.frame.height)))]
-            self.shade.frame = CGRect(x: middle - 9 * dot, y: feet - 1.6 * dot, width: 20 * dot, height: 3.4 * dot)
+            self.edges.frame = self.list.bounds
+            let whole = max(listHeight, 60)
+            self.edges.locations = [0, NSNumber(value: Double(14 / whole)), NSNumber(value: Double(1 - 24 / whole)), 1]
+            self.ground.frame = CGRect(x: 0, y: sceneHeight - 22, width: width, height: 22)
+            self.shade.frame = CGRect(x: width / 2 - 9 * dot, y: feet - 1.6 * dot, width: 20 * dot, height: 3.4 * dot)
             self.pet.bounds = CGRect(x: 0, y: 0, width: PingoUpdateScreen.cell.width * dot, height: PingoUpdateScreen.cell.height * dot)
-            self.pet.position = CGPoint(x: middle, y: feet - self.pet.bounds.height / 2 + 1)
-            self.tracks.path = self.path(from: CGPoint(x: middle + min(bounds.width / 2, 260) * 0.72, y: line + 3), to: CGPoint(x: middle + 5 * dot, y: feet - 1))
+            self.pet.position = CGPoint(x: width / 2, y: feet - self.pet.bounds.height / 2 + 1)
         }
     }
 
-    /// His steps over the snow: far ones are smaller and closer together.
-    private func path(from start: CGPoint, to end: CGPoint) -> CGPath {
-        let path = CGMutablePath(), count = 9
-        for i in 0 ..< count - 1 {
-            let t = CGFloat(i) / CGFloat(count - 1), way = pow(t, 1.7), size = 0.22 + 0.78 * way
-            let x = start.x + (end.x - start.x) * way + sin(t * 3.1) * 26 + (i % 2 == 0 ? 5 : -5) * size
-            let y = start.y + (end.y - start.y) * way
-            path.addEllipse(in: CGRect(x: x - 5 * size, y: y - 2.3 * size, width: 10 * size, height: 4.6 * size))
-        }
-        return path
-    }
-
-    /// Unlike `frame`, safe while the view is pressed.
+    /// Unlike `frame`, safe while the view is moving.
     private func place(_ view: UIView, _ frame: CGRect) {
         view.bounds = CGRect(origin: .zero, size: frame.size)
         view.center = CGPoint(x: frame.midX, y: frame.midY)
@@ -310,42 +305,51 @@ public final class PingoUpdateScreen: UIViewController {
         return animation
     }
 
+    override public func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            self.card.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
+            UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                self.card.transform = .identity
+            }
+        }
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        self.snow.setFalling(true)
         self.lookAround()
         if !UIAccessibility.isReduceMotionEnabled {
             // One hop hello, over the calm poses.
             self.pet.add(self.poses(PingoUpdateScreen.hop, step: 0.11), forKey: "hop")
         }
-    }
-
-    override public func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        self.snow.setFalling(false)
-        self.pet.removeAllAnimations()
+        if self.scroll.contentSize.height > self.scroll.bounds.height {
+            self.scroll.flashScrollIndicators()
+        }
     }
 
     /// The system plays it by itself. It can stop in the background, so it is asked for again.
     @objc private func lookAround() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.viewIfLoaded?.window != nil else {
-                return
-            }
-            if UIAccessibility.isReduceMotionEnabled {
-                self.pet.removeAllAnimations()
-            } else if self.pet.animation(forKey: "rest") == nil {
-                let rest = self.poses(PingoUpdateScreen.rest, step: 0.3)
-                rest.repeatCount = .infinity
-                rest.isRemovedOnCompletion = false
-                // Under the hop, which was added first.
-                let hop = self.pet.animation(forKey: "hop")
-                self.pet.add(rest, forKey: "rest")
-                if let hop {
-                    self.pet.add(hop, forKey: "hop")
-                }
-            }
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.lookAround() }
+            return
         }
+        guard self.viewIfLoaded?.window != nil else {
+            return
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            self.pet.removeAllAnimations()
+        } else if self.pet.animation(forKey: "rest") == nil {
+            let rest = self.poses(PingoUpdateScreen.rest, step: 0.3)
+            rest.repeatCount = .infinity
+            rest.isRemovedOnCompletion = false
+            rest.calm()
+            self.pet.add(rest, forKey: "rest")
+        }
+    }
+
+    override public func accessibilityPerformEscape() -> Bool {
+        self.laterPressed()
+        return true
     }
 
     @objc private func updatePressed() {
@@ -356,11 +360,11 @@ public final class PingoUpdateScreen: UIViewController {
         self.dismiss(animated: true) { self.later?() }
     }
 
-    @objc private func down() {
-        UIView.animate(withDuration: 0.12, delay: 0, options: .beginFromCurrentState) { self.updateButton.transform = CGAffineTransform(scaleX: 0.97, y: 0.97) }
+    @objc private func down(_ button: UIButton) {
+        UIView.animate(withDuration: 0.12, delay: 0, options: .beginFromCurrentState) { button.transform = CGAffineTransform(scaleX: 0.97, y: 0.97) }
     }
 
-    @objc private func up() {
-        UIView.animate(withDuration: 0.15, delay: 0, options: .beginFromCurrentState) { self.updateButton.transform = .identity }
+    @objc private func up(_ button: UIButton) {
+        UIView.animate(withDuration: 0.15, delay: 0, options: .beginFromCurrentState) { button.transform = .identity }
     }
 }

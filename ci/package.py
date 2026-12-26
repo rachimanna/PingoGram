@@ -19,7 +19,7 @@ VOICE = pathlib.Path(__file__).resolve().parent.parent / "voice"
 # What the update screen in the app tells about. Rewrite it for every release.
 NEWS = json.loads((pathlib.Path(__file__).resolve().parent.parent / "news.json").read_text())
 NOTES = "\n".join(["Добавилось:"] + [f"- {item['title']}: {item['text'][0].lower() + item['text'][1:]}" for item in NEWS["added"]]
-                  + ["", "Исправлено:"] + [f"- {item}" for item in NEWS["fixed"]])
+                  + ["", "Исправлено:"] + [line for part in NEWS["fixed"] for line in ["", part["about"], *(f"- {item}" for item in part["what"])]])
 ABOUT = "PingoGram: неофициальный клиент Telegram."
 
 

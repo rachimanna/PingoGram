@@ -48,8 +48,14 @@ public enum PingoUpdate {
             let text: String
         }
 
+        /// What was fixed in one part of the app.
+        struct Fixed: Decodable, Sendable {
+            let about: String
+            let what: [String]
+        }
+
         let added: [Added]
-        let fixed: [String]
+        let fixed: [Fixed]
     }
 
     private static let list = URL(string: "https://github.com/rachimanna/PingoGram/releases/latest/download/altstore.json")!
