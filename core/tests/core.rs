@@ -114,3 +114,14 @@ fn ok(v: &PetView) { assert!(v.frame < FRAMES && v.x.is_finite() && v.y <= 852.0
         assert!(pingo_mark_has(b.as_ptr(), 9) && !pingo_mark_has(std::ptr::null(), 0)); assert_eq!(pingo_mark_strip(b.as_ptr(), 9, std::ptr::null_mut(), 0), 0);
     }
 }
+/// Swift sees only the header: a function missing there stops the app build an hour in.
+#[test] fn header_lists_every_function() {
+    fn names<'a>(text: &'a str, before: &str) -> std::collections::BTreeSet<&'a str> {
+        text.lines().filter(|l| l.contains(before)).filter_map(|l| {
+            let l = &l[l.find("pingo_")?..]; l.find('(').map(|end| &l[..end])
+        }).collect()
+    }
+    let rust = names(include_str!("../src/ffi.rs"), "extern \"C\" fn pingo_");
+    let header = names(include_str!("../include/pingo_core.h"), ");");
+    assert!(!rust.is_empty()); assert_eq!(rust, header);
+}
