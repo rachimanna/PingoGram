@@ -477,7 +477,7 @@ enum PingoDeletedMedia {
                 return
             }
             let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Одноразовые фото, видео и голосовые, которые вы сохранили, удалятся тоже. Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
-            let clear = { (accounts: [Account]) in
+            let clear = { [weak page] (accounts: [Account]) in
                 DispatchQueue.global(qos: .userInitiated).async { [weak page] in
                     // Every account gets its turn, even after one that did not work out.
                     let isCleared = accounts.map { PingoKeptMedia.clear($0) }.allSatisfy { $0 }
