@@ -291,14 +291,14 @@ EDITS = [
     # --- Deleted messages
     (APP, "        guard let appGroupUrl = maybeAppGroupUrl else {", "        pingoConnect()\n        guard let appGroupUrl = maybeAppGroupUrl else {", 1),
     (REPLAY, "    func applyDeleteMessagesWithGlobalIds(_ ids: [Int32]) {\n",
-     "    func applyDeleteMessagesWithGlobalIds(_ requestedIds: [Int32]) {\n        let pingoKept = Set(self.pingoKeep(transaction.messageIdsForGlobalIds(requestedIds)).map { $0.id })\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
+     "    func applyDeleteMessagesWithGlobalIds(_ requestedIds: [Int32]) {\n        let pingoKept = Set(pingoKeep(transaction.messageIdsForGlobalIds(requestedIds), transaction: transaction, mediaBox: mediaBox).map { $0.id })\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
     (REPLAY, "    func applyDeleteMessages(_ ids: [MessageId]) {\n",
-     "    func applyDeleteMessages(_ requestedIds: [MessageId]) {\n        let pingoKept = self.pingoKeep(requestedIds)\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
+     "    func applyDeleteMessages(_ requestedIds: [MessageId]) {\n        let pingoKept = pingoKeep(requestedIds, transaction: transaction, mediaBox: mediaBox)\n        let ids = requestedIds.filter { !pingoKept.contains($0) }\n", 1),
     # Opening a channel or a group removes what the server no longer has. Kept messages stay, marked as up to date:
     # otherwise the same question would be asked again and again.
     (VALIDATION, """                                } else {
                                     _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
-""", """                                } else if pingoIsKept(id) {
+""", """                                } else if pingoKeepsMissing(id, transaction: transaction, mediaBox: postbox.mediaBox) {
                                     if let channelPts {
                                         syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: channelPts, removingTag: nil)
                                     }
@@ -308,7 +308,7 @@ EDITS = [
     (VALIDATION, """                        if !validMessageIds.contains(id) {
                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
 """, """                        if !validMessageIds.contains(id) {
-                            if pingoIsKept(id) {
+                            if pingoKeepsMissing(id, transaction: transaction, mediaBox: postbox.mediaBox) {
                                 if let channelPts {
                                     syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: channelPts, removingTag: nil)
                                 }
@@ -317,7 +317,7 @@ EDITS = [
                             _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
 """, 1),
     (VALIDATION, """                // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
-""", """                if pingoIsKept(id) {
+""", """                if pingoKeepsMissing(id, transaction: transaction, mediaBox: postbox.mediaBox) {
                     if let pts {
                         syncCoreHistoryValidationStamp(transaction: transaction, id: id, pts: pts, removingTag: nil)
                     }
@@ -331,7 +331,7 @@ EDITS = [
         if id.peerId.namespace == Namespaces.Peer.CloudChannel {
             channelIds.append(id)
 """, """    var channelIds: [MessageId] = []
-    for id in ids where !pingoIsKept(id) {
+    for id in ids where !pingoKeepsMissing(id, transaction: transaction, mediaBox: mediaBox) {
         if id.peerId.namespace == Namespaces.Peer.CloudChannel {
             channelIds.append(id)
 """, 1),
@@ -753,6 +753,14 @@ public class ChatMessageBackground: ASDisplayNode {
         }
     }
 
+    /// The bubble's outline; nil without a bubble.
+    public var pingoShape: UIImage? {
+        guard let type = self.type, let graphics = self.graphics else {
+            return nil
+        }
+        return bubbleMaskForType(type, graphics: graphics)
+    }
+
     private func updatePingoCap() {
         guard let cap = self.pingoCap, let imageFrame = self.imageFrame, let type = self.type, let graphics = self.graphics, let shape = bubbleMaskForType(type, graphics: graphics) else {
             self.pingoCapView?.removeFromSuperview()
@@ -805,14 +813,32 @@ public class ChatMessageBackground: ASDisplayNode {
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
 """, 1),
+    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "        // Outside both branches on purpose: the animated one only touches the background when the\n",
+     """        pingoUpdateSnow(item: item, contentNodes: strongSelf.contentNodes, background: strongSelf.backgroundNode, backgroundFrame: backgroundFrame, hasBubble: !hideBackground, host: strongSelf.mainContextSourceNode.contentNode.view)
+
+        // Outside both branches on purpose: the animated one only touches the background when the
+""", 1),
+    # An album's time label speaks for the photos that are still there.
+    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "                let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(message), dateTimeFormat",
+     "                let pingoDated = item.content.first(where: { PingoCore.shared?.deletionTime(peer: $0.0.id.peerId.toInt64(), space: $0.0.id.namespace, id: $0.0.id.id) == nil })?.0 ?? message\n                let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(pingoDated), dateTimeFormat", 1),
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "import ChatMessageBackground\n",
      "import ChatMessageBackground\nimport PingoGram\n", 1),
-    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill\n",
-     """        let pingoId = item.message.id
-        strongSelf.backgroundNode.pingoCap = PingoCore.shared?.deletionTime(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id).map { time in
-            return PingoSnowCap(message: "\\(pingoId.peerId.toInt64()):\\(pingoId.namespace):\\(pingoId.id)", deletedAt: Int32(time), isDark: item.presentationData.theme.theme.overallDarkAppearance)
-        }
-        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill
+    (ITEMS + "ChatMessageMediaBubbleContentNode/Sources/ChatMessageMediaBubbleContentNode.swift", "    private let interactiveImageNode: ChatMessageInteractiveMediaNode\n", "    public let interactiveImageNode: ChatMessageInteractiveMediaNode\n", 1),
+    # Stickers stand in a drift; round videos have snow along the top.
+    *[(ITEMS + name + "/BUILD", "    deps = [\n", "    deps = [\n        \"//submodules/PingoGram\",\n", 1)
+      for name in ("ChatMessageStickerItemNode", "ChatMessageAnimatedStickerItemNode", "ChatMessageInteractiveInstantVideoNode")],
+    *[(ITEMS + name + "/Sources/" + name + ".swift", "import StaticGlassBackground\n", "import StaticGlassBackground\nimport PingoGram\n", 1)
+      for name in ("ChatMessageStickerItemNode", "ChatMessageAnimatedStickerItemNode", "ChatMessageInteractiveInstantVideoNode")],
+    *[(ITEMS + name + "/Sources/" + name + ".swift", "                    dateAndStatusApply(animation)\n                    if case .customChatContents", """                    dateAndStatusApply(animation)
+                    let pingoId = item.message.id
+                    PingoSnowCapView.show([PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .foot, frame: """ + frame + """, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 }, on: strongSelf.contextSourceNode.contentNode.view, below: strongSelf.dateAndStatusNode.view)
+                    if case .customChatContents""", 1)
+      for name, frame in (("ChatMessageStickerItemNode", "updatedImageFrame"), ("ChatMessageAnimatedStickerItemNode", "animationNodeFrame"))],
+    (ITEMS + "ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift", "                    dateAndStatusApply(animation)\n                    switch layoutData {\n", """                    dateAndStatusApply(animation)
+                    let pingoId = item.message.id
+                    let pingoIsBare = statusDisplayType == .free || item.bubbleStyle.isBubbleless
+                    PingoSnowCapView.show(pingoIsBare ? [PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .circle, frame: displayVideoFrame, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 } : [], on: strongSelf.view)
+                    switch layoutData {
 """, 1),
     (STATUS + "Sources/ChatMessageDateAndStatusNode.swift", "import AccountContext\n",
      "import AccountContext\nimport PingoGram\n", 1),
