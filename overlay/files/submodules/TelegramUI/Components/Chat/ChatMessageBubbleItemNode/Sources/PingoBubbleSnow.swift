@@ -15,7 +15,7 @@ import PingoGram
 func pingoUpdateSnow(item: ChatMessageItem, contentNodes: [ChatMessageBubbleContentNode], background: ChatMessageBackground, backgroundFrame: CGRect, hasBubble: Bool, host: UIView) {
     let isDark = item.presentationData.theme.theme.overallDarkAppearance
     func snow(_ id: EngineMessage.Id, _ place: PingoSnow.Place, _ frame: CGRect) -> PingoSnow? {
-        return PingoSnow(peer: id.peerId.toInt64(), space: id.namespace, id: id.id, place: place, frame: frame, isDark: isDark)
+        return PingoSnow(account: item.context.account.id.int64, peer: id.peerId.toInt64(), space: id.namespace, id: id.id, place: place, frame: frame, isDark: isDark)
     }
     let deleted = item.content.filter { snow($0.0.id, .circle, .zero) != nil }.map { $0.0.id }
     guard let first = deleted.first else {
@@ -52,7 +52,7 @@ func pingoUpdateSnow(item: ChatMessageItem, contentNodes: [ChatMessageBubbleCont
         }
     }
     PingoSnowCapView.show(above, on: host)
-    background.pingoCap = above.isEmpty ? PingoCore.shared?.deletionTime(peer: first.peerId.toInt64(), space: first.namespace, id: first.id).map { time in
+    background.pingoCap = above.isEmpty ? PingoCore.shared?.deletionTime(account: item.context.account.id.int64, peer: first.peerId.toInt64(), space: first.namespace, id: first.id).map { time in
         return PingoSnowCap(message: "\(first.peerId.toInt64()):\(first.namespace):\(first.id)", deletedAt: Int32(time), isDark: isDark)
     } : nil
 }

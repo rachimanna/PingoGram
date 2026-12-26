@@ -10,6 +10,7 @@ public struct PingoGhost {
         case read
         case typing
         case stories
+        case screenshots
     }
 
     private static nonisolated(unsafe) var isHidden: ((Trace) -> Bool)?
@@ -18,7 +19,7 @@ public struct PingoGhost {
         self.isHidden = isHidden
     }
 
-    static func hides(_ trace: Trace) -> Bool {
+    public static func hides(_ trace: Trace) -> Bool {
         return self.isHidden?(trace) == true
     }
 

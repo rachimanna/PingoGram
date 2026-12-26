@@ -27,23 +27,60 @@ public enum PingoAssets {
     /// A photo the way the system likes it on screen: unpacked away from the main thread and, for a JPEG, in less than
     /// half the memory.
     static func photo(_ name: String, _ done: @escaping (UIImage) -> Void) {
+        if self.waitingPhotos[name] != nil {
+            self.waitingPhotos[name]?.append(done)
+            return
+        }
+        self.waitingPhotos[name] = [done]
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let ready = self.image(name, "jpg")?.preparingForDisplay() else {
-                return
+            let photo = self.image(name, "jpg")?.preparingForDisplay()
+            DispatchQueue.main.async {
+                let waiting = self.waitingPhotos.removeValue(forKey: name) ?? []
+                if let photo {
+                    waiting.forEach { $0(photo) }
+                }
             }
-            DispatchQueue.main.async { done(ready) }
         }
     }
 
+    /// Used on the main thread only.
+    private nonisolated(unsafe) static var waitingPhotos: [String: [(UIImage) -> Void]] = [:]
+
     /// Reads and unpacks a picture away from the main thread, so opening a page never stutters.
+    /// Several places can ask for the same one at once: it is read once and stays while memory lasts. Call it on the main
+    /// thread.
     static func load(_ name: String, _ type: String, _ done: @escaping (CGImage) -> Void) {
+        let key = "\(name).\(type)"
+        if let ready = self.ready.object(forKey: key as NSString) {
+            return done(ready)
+        }
+        if self.waiting[key] != nil {
+            self.waiting[key]?.append(done)
+            return
+        }
+        self.waiting[key] = [done]
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let ready = self.unpacked(name, type) else {
-                return
+            let picture = self.unpacked(name, type)
+            DispatchQueue.main.async {
+                if let picture {
+                    self.ready.setObject(picture, forKey: key as NSString, cost: picture.bytesPerRow * picture.height)
+                }
+                let waiting = self.waiting.removeValue(forKey: key) ?? []
+                if let picture {
+                    waiting.forEach { $0(picture) }
+                }
             }
-            DispatchQueue.main.async { done(ready) }
         }
     }
+
+    /// Used on the main thread only.
+    private nonisolated(unsafe) static var waiting: [String: [(CGImage) -> Void]] = [:]
+    /// The system empties it by itself when memory runs low.
+    private nonisolated(unsafe) static let ready: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.totalCostLimit = 8 << 20
+        return cache
+    }()
 }
 
 extension CAAnimation {

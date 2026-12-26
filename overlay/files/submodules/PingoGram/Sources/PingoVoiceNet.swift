@@ -13,31 +13,41 @@ final class PingoVoiceNet: @unchecked Sendable {
 
     static let shared = PingoVoiceNet()
 
-    /// One piece of sound lasts 186 ms and must be ready much sooner.
-    private static let slowest: TimeInterval = 0.13
+    /// How long one job may take when the pieces of a call last 186, 93 and 46 ms. A slower phone gets longer pieces.
+    private static let slowest: [TimeInterval] = [0.13, 0.055, 0.024]
     private static let idle: TimeInterval = 60
+    /// A recording must not wait for its voice when it is over.
+    private static let useless: TimeInterval = 0.16
 
     private let loading = DispatchQueue(label: "app.pingogram.voice", qos: .userInitiated)
     private let lock = NSLock()
     private var current = State.cold
     private var lastUse: TimeInterval = 0
+    /// When an unfit phone may try again.
+    private var nextTry = TimeInterval.infinity
+    private var speed: TimeInterval = .infinity
     /// Used under `working` only.
     private let working = NSLock()
     private var networks: PingoVoiceWorker?
     private var lateJobs = 0
+    private var pace: UInt32 = 0
     /// Where the networks are; a test puts them elsewhere.
     var folder = Bundle.main.bundleURL
 
     var state: State {
         self.lock.lock()
         defer { self.lock.unlock() }
+        if self.current == .unfit && ProcessInfo.processInfo.systemUptime > self.nextTry {
+            self.current = .cold
+        }
         return self.current
     }
 
-    private func set(_ state: State) {
+    private func set(_ state: State, again: TimeInterval = .infinity) {
         self.lock.lock()
         self.current = state
         self.lastUse = ProcessInfo.processInfo.systemUptime
+        self.nextTry = self.lastUse + again
         self.lock.unlock()
     }
 
@@ -48,9 +58,31 @@ final class PingoVoiceNet: @unchecked Sendable {
         }
     }
 
-    /// Waits until the networks are loaded. False when this phone cannot use them.
-    func load() -> Bool {
-        self.loading.sync { self.loadHere() }
+    /// The first loading after an update takes long, as the phone prepares the networks for its chip. It happens before
+    /// anyone waits for it.
+    func prepare() {
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        guard UserDefaults.standard.string(forKey: "PingoVoicePrepared") != build else {
+            return
+        }
+        self.loading.asyncAfter(deadline: .now() + 5) {
+            self.loadHere()
+            if self.state == .ready {
+                UserDefaults.standard.set(build, forKey: "PingoVoicePrepared")
+            }
+        }
+    }
+
+    /// Waits until the networks are loaded. False when this phone cannot use them, or when it takes too long.
+    func load(within limit: TimeInterval = 60) -> Bool {
+        if self.state == .cold {
+            let loaded = DispatchSemaphore(value: 0)
+            self.loading.async {
+                self.loadHere()
+                loaded.signal()
+            }
+            _ = loaded.wait(timeout: .now() + limit)
+        }
         return self.state == .ready
     }
 
@@ -58,16 +90,40 @@ final class PingoVoiceNet: @unchecked Sendable {
         guard self.state == .cold else {
             return
         }
-        guard #available(iOS 16.0, macOS 13.0, *), let networks = PingoVoiceNetworks(folder: self.folder), networks.time() < PingoVoiceNet.slowest else {
+        guard #available(iOS 16.0, macOS 13.0, *) else {
             self.set(.unfit)
+            return
+        }
+        guard let networks = PingoVoiceNetworks(folder: self.folder) else {
+            self.set(.unfit, again: 30)
+            return
+        }
+        let speed = networks.time()
+        guard speed < PingoVoiceNet.useless else {
+            NSLog("PingoGram: the voice networks are too slow here, \(speed) s")
+            self.set(.unfit, again: 300)
             return
         }
         self.working.lock()
         self.networks = networks
         self.lateJobs = 0
+        self.speed = speed
+        self.pace = PingoVoiceNet.slowest.lastIndex { speed < $0 * 0.75 }.map(UInt32.init) ?? 0
+        if ProcessInfo.processInfo.isLowPowerModeEnabled {
+            // Short pieces cost more.
+            self.pace = min(self.pace, 1)
+        }
+        pingo_voice_live_pace(self.pace)
         self.working.unlock()
         self.set(.ready)
         self.unloadLater()
+    }
+
+    /// Whether this phone keeps up with a conversation.
+    var isFastEnoughForCalls: Bool {
+        self.working.lock()
+        defer { self.working.unlock() }
+        return self.speed < PingoVoiceNet.slowest[0]
     }
 
     private func unloadLater() {
@@ -79,24 +135,21 @@ final class PingoVoiceNet: @unchecked Sendable {
                 return
             }
             if isIdle {
-                self.unload(.cold)
+                self.set(.cold)
+                self.working.lock()
+                self.networks = nil
+                self.working.unlock()
             } else {
                 self.unloadLater()
             }
         }
     }
 
-    private func unload(_ state: State) {
-        self.set(state)
-        self.working.lock()
-        self.networks = nil
-        self.working.unlock()
-    }
-
-    /// Does everything `voice` waits for; nil is the voice of the call.
-    func work(on voice: OpaquePointer?) {
+    /// Does everything `voice` waits for; nil is the voice of the call. False when a call cannot be kept up with.
+    @discardableResult
+    func work(on voice: OpaquePointer?) -> Bool {
         if self.state == .cold {
-            _ = self.load()
+            _ = self.load(within: 3)
         }
         self.working.lock()
         defer { self.working.unlock() }
@@ -104,22 +157,32 @@ final class PingoVoiceNet: @unchecked Sendable {
         while true {
             let started = ProcessInfo.processInfo.systemUptime
             guard worker.job(on: voice) else {
-                break
+                return true
             }
+            let ended = ProcessInfo.processInfo.systemUptime
             self.lock.lock()
-            self.lastUse = ProcessInfo.processInfo.systemUptime
-            self.lateJobs = self.lastUse - started > PingoVoiceNet.slowest ? self.lateJobs + 1 : 0
-            let isLate = self.lateJobs >= 8
+            self.lastUse = ended
             self.lock.unlock()
-            if isLate && self.networks != nil {
-                self.networks = nil
-                self.set(.unfit)
+            guard voice == nil, self.networks != nil else {
+                continue
+            }
+            // A hot or busy phone gets longer pieces first, and a voice without the networks only when that is not enough.
+            self.lateJobs = ended - started > PingoVoiceNet.slowest[Int(self.pace)] ? self.lateJobs + 1 : 0
+            if self.lateJobs >= 6 {
+                self.lateJobs = 0
+                if self.pace == 0 {
+                    self.speed = ended - started
+                    return false
+                }
+                self.pace -= 1
+                pingo_voice_live_pace(self.pace)
             }
         }
     }
 }
 
-/// Answers every job with silence: what is left to do when the networks went away in the middle of a phrase.
+/// Answers every job with nothing, and then the pitch alone is changed: for when the networks went away in the middle of
+/// a phrase.
 class PingoVoiceWorker {
     let spectrum = UnsafeMutablePointer<Float>.allocate(capacity: 513 * 48)
     let noise = UnsafeMutablePointer<Float>.allocate(capacity: 192 * 48)
@@ -221,9 +284,21 @@ final class PingoVoiceNetworks: PingoVoiceWorker {
         return best
     }
 
+    /// The chip can be taken away for a moment, so it is asked twice.
+    private func answer(_ model: MLModel, _ input: MLDictionaryFeatureProvider, _ output: String) -> MLMultiArray? {
+        for _ in 0 ..< 2 {
+            do {
+                return try model.prediction(from: input).featureValue(for: output)?.multiArrayValue
+            } catch {
+                NSLog("PingoGram: a voice network failed, \(error)")
+            }
+        }
+        return nil
+    }
+
     private func run(_ model: MLModel, _ input: MLDictionaryFeatureProvider?, _ output: String, _ count: Int, _ done: (UnsafePointer<Float>?) -> Void) {
         autoreleasepool {
-            guard let input, let result = try? model.prediction(from: input).featureValue(for: output)?.multiArrayValue, result.dataType == .float32, result.count == count else {
+            guard let input, let result = self.answer(model, input, output), result.dataType == .float32, result.count == count else {
                 return done(nil)
             }
             // Its rows can have gaps between numbers.

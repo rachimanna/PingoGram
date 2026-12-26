@@ -12,11 +12,16 @@ public enum PingoVoiceVideo {
         DispatchQueue.global(qos: .userInitiated).async {
             let source = URL(fileURLWithPath: path)
             let result = source.deletingPathExtension().appendingPathExtension("voice.mp4")
-            let isDone = self.convert(source, to: result)
+            var isDone = self.convert(source, to: result)
             if isDone {
-                try? FileManager.default.removeItem(at: source)
-                try? FileManager.default.moveItem(at: result, to: source)
-            } else {
+                do {
+                    _ = try FileManager.default.replaceItemAt(source, withItemAt: result)
+                } catch {
+                    NSLog("PingoGram: the video with another voice was not kept, \(error)")
+                    isDone = false
+                }
+            }
+            if !isDone {
                 try? FileManager.default.removeItem(at: result)
             }
             DispatchQueue.main.async { done(isDone ? path : nil) }

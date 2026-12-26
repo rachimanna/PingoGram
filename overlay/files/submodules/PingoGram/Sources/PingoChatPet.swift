@@ -28,6 +28,10 @@ public final class PingoChatPet: UIView {
     private let isAlwaysThere: Bool
     private var isBusy = false
     private var walk: CGFloat = -1
+    /// When he set out. A new width or a page that comes back finds him where he would be anyway.
+    private var began: CFTimeInterval?
+    private enum Life { case none, still, moving }
+    private var life = Life.none
 
     /// In our settings he does not depend on the switch for chats.
     public init(isAlwaysThere: Bool = false) {
@@ -41,7 +45,7 @@ public final class PingoChatPet: UIView {
         self.sprite.contentsRect = PingoChatPet.rect(PingoChatPet.script[2].move.poses.lowerBound)
         self.layer.addSublayer(self.sprite)
         let center = NotificationCenter.default
-        for name in [PingoChatPet.changed, UIApplication.willEnterForegroundNotification, UIAccessibility.reduceMotionStatusDidChangeNotification, ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange] {
+        for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification, ProcessInfo.thermalStateDidChangeNotification] {
             center.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
         if let picture = PingoChatPet.lastPicture {
@@ -86,7 +90,7 @@ public final class PingoChatPet: UIView {
             self.sprite.bounds = CGRect(origin: .zero, size: size)
             self.sprite.position = CGPoint(x: walk + size.width / 2, y: size.height)
             CATransaction.commit()
-            self.sprite.removeAllAnimations()
+            self.life = .none
         }
         self.refresh()
     }
@@ -105,16 +109,45 @@ public final class PingoChatPet: UIView {
 
     private func refresh() {
         self.isHidden = self.isBusy || self.walk <= 0 || !(self.isAlwaysThere || PingoChatPet.isWanted)
-        let info = ProcessInfo.processInfo
-        let isCalm = UIAccessibility.isReduceMotionEnabled || info.isLowPowerModeEnabled || info.thermalState == .serious || info.thermalState == .critical
-        if self.isHidden || self.window == nil || isCalm {
+        // The system draws him by itself, so saving power is no reason to stop. An overheated phone is.
+        let life: Life
+        if self.isHidden || self.window == nil || ProcessInfo.processInfo.thermalState == .critical {
+            life = .none
+        } else {
+            life = UIAccessibility.isReduceMotionEnabled ? .still : .moving
+        }
+        guard life != self.life || (life != .none && self.sprite.animation(forKey: "life") == nil) else {
+            return
+        }
+        self.life = life
+        switch life {
+        case .none:
             self.sprite.removeAllAnimations()
-        } else if self.sprite.animation(forKey: "life") == nil {
-            self.sprite.add(self.life(), forKey: "life")
+        case .still:
+            self.sprite.add(self.resting(), forKey: "life")
+        case .moving:
+            let now = CACurrentMediaTime(), began = self.began ?? now
+            self.began = began
+            let animation = self.skating()
+            animation.beginTime = self.sprite.convertTime(began, from: nil)
+            self.sprite.add(animation, forKey: "life")
         }
     }
 
-    private func life() -> CAAnimation {
+    /// With "Reduce Motion" on he stays where he is and only looks around.
+    private func resting() -> CAAnimation {
+        let poses = Move.rest.poses
+        let pose = CAKeyframeAnimation(keyPath: "contentsRect")
+        pose.values = poses.map { NSValue(cgRect: PingoChatPet.rect($0)) }
+        pose.calculationMode = .discrete
+        pose.duration = Double(poses.count) * PingoChatPet.step
+        pose.repeatCount = .infinity
+        pose.isRemovedOnCompletion = false
+        pose.calm()
+        return pose
+    }
+
+    private func skating() -> CAAnimation {
         let total = PingoChatPet.script.reduce(0) { $0 + $1.steps }
         let right = self.sprite.position.x
         var rects: [CGRect] = [], places = [right], placeTimes: [NSNumber] = [0]
@@ -145,6 +178,8 @@ public final class PingoChatPet: UIView {
             animation.duration = life.duration
         }
         life.repeatCount = .infinity
+        // Otherwise the system drops it when the app goes to the background, and he stands still after that.
+        life.isRemovedOnCompletion = false
         life.calm()
         return life
     }

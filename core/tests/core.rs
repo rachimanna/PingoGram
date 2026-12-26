@@ -31,11 +31,38 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
 }
 #[test] fn deleted_makes_room() {
     let mut d = DeletedLog::default(); let k = |id| Key { peer: 1, space: 0, id };
-    for i in 0..MAX_KEPT as i32 { assert_eq!(d.mark(k(i), i + 1), None); }
-    assert_eq!(d.mark(k(-1), 5), Some(k(0)));
-    assert_eq!((d.time(k(0)), d.time(k(-1)), d.len()), (None, Some(5), MAX_KEPT));
-    d.mark(k(-1), 99); assert_eq!(d.time(k(-1)), Some(5));
-    assert!(d.forget(k(-1)) && !d.forget(k(-1))); d.forget_peer(1); assert!(d.is_empty());
+    for i in 0..MAX_KEPT as i32 { assert_eq!(d.mark(3, k(i), i + 1), None); }
+    assert_eq!(d.mark(3, k(-1), 5), Some(k(0)));
+    assert_eq!((d.time(3, k(0)), d.time(3, k(-1)), d.len()), (None, Some(5), MAX_KEPT));
+    d.mark(3, k(-1), 99); assert_eq!(d.time(3, k(-1)), Some(5));
+    assert!(d.forget(3, k(-1)) && !d.forget(3, k(-1))); d.forget_peer(3, 1); assert!(d.is_empty());
+}
+#[test] fn filter_remembers_answers_until_the_rules_change() {
+    use pingo_core::ffi::*; let c = std::ffi::CString::new("/nonexistent-pingo/x").unwrap(); let t = "купи слона";
+    unsafe {
+        let h = pingo_open(c.as_ptr(), std::ptr::null_mut()); if h.is_null() { return } let hides = || pingo_filter_hides(h, t.as_ptr(), t.len()); let w = "слона";
+        assert!(!hides()); pingo_switch_set(h, 1, true); assert!(!hides() && !hides()); assert!(pingo_filter_add(h, w.as_ptr(), w.len())); assert!(hides() && hides());
+        pingo_switch_set(h, 1, false); assert!(!hides()); pingo_switch_set(h, 1, true); assert!(hides()); assert!(pingo_filter_remove(h, 0)); assert!(!hides());
+        let mut old = std::mem::zeroed(); for i in 0..3 { pingo_deleted_mark(h, 2, 5, 0, i, 1, &mut old); } let mut keys: [PingoKey; 3] = std::mem::zeroed();
+        assert_eq!((pingo_deleted_list(h, 2, 5, std::ptr::null_mut(), 0), pingo_deleted_list(h, 2, 5, keys.as_mut_ptr(), 3), pingo_deleted_list(h, 3, 5, keys.as_mut_ptr(), 3)), (3, 3, 0)); assert_eq!(keys[2].id, 2);
+        pingo_close(h);
+    }
+}
+#[test] fn accounts_do_not_mix() {
+    let mut d = DeletedLog::default(); let k = |id| Key { peer: 1, space: 0, id };
+    d.mark(3, k(7), 70); assert_eq!((d.time(3, k(7)), d.time(4, k(7))), (Some(70), None));
+    for i in 0..=MAX_KEPT as i32 { assert_eq!(d.mark(4, k(i), 1).is_some(), i == MAX_KEPT as i32); }
+    assert_eq!(d.time(3, k(7)), Some(70)); d.forget_peer(4, 1); assert_eq!((d.len(), d.time(3, k(7))), (1, Some(70)));
+}
+#[test] fn a_file_of_the_first_version_opens() {
+    let mut b = encode_settings(&State { chat_snow: true, ..Default::default() }); b.truncate(b.len() - 12); b.extend(1u32.to_le_bytes()); b.extend(5i64.to_le_bytes()); for v in [0i32, 9, 77] { b.extend(v.to_le_bytes()) }
+    let sum = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, x| (h ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3)); b.extend(sum.to_le_bytes());
+    let s = decode(&b).unwrap(); let k = Key { peer: 5, space: 0, id: 9 };
+    assert!(s.chat_snow && s.deleted.time(1, k) == Some(77) && s.deleted.time(2, k) == Some(77)); assert_eq!(decode(&encode(&s)), Some(s));
+}
+#[test] fn many_rules_load_at_once() {
+    let mut s = State::default(); for i in 0..500 { assert!(s.filter.add(&format!("слово{i}"))); } let b = encode(&s);
+    let t = std::time::Instant::now(); let s = decode(&b).unwrap(); assert!(t.elapsed().as_millis() < 100, "{:?}", t.elapsed()); assert!(s.filter.rules().len() == 500 && s.filter.matches("вот слово499"));
 }
 #[test] fn lock_starts_closed() {
     let mut l = ChatLock::default(); l.set(7, true);
@@ -46,9 +73,9 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
     t.set(Tab::Calls, false); assert!(t.is_hidden(Tab::Contacts) && !t.is_hidden(Tab::Calls));
 }
 fn sample() -> State {
-    let mut s = State { keep_deleted: true, lock_on: true, chat_snow: true, session_copies: true, chat_pet_off: true, badge: 2, level: 9999, verified: true, seal: 5, voice_on: true, voice: 14, voice_pitch: -12, ghost: 13, ..Default::default() };
+    let mut s = State { keep_deleted: true, lock_on: true, chat_snow: true, session_copies: true, chat_pet_off: true, badge: 2, level: 9999, verified: true, seal: 5, voice_on: true, voice: 14, voice_pitch: -12, ghost: 29, ..Default::default() };
     s.filter.add("казино*"); s.filter.add("🎰"); s.replies.add("Перезвоню 👍\nпозже"); s.lock.set(-100123, true); s.tabs.set(Tab::Calls, true);
-    for i in 0..50 { s.deleted.mark(Key { peer: 5 << 33, space: 0, id: i }, 1_766_000_000 + i); } s
+    for i in 0..50 { s.deleted.mark(if i < 20 { -9 } else { 4 }, Key { peer: 5 << 33, space: 0, id: i }, 1_766_000_000 + i); } s
 }
 #[test] fn file_round_trip_and_damage() {
     let b = encode(&sample()); assert_eq!(decode(&b), Some(sample()));
@@ -90,9 +117,9 @@ fn sample() -> State {
     let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
     unsafe {
         let h = pingo_open(c.as_ptr(), std::ptr::null_mut());
-        let mut old = std::mem::zeroed(); pingo_deleted_mark(h, 5, 0, 9, 77, &mut old);
+        let mut old = std::mem::zeroed(); pingo_deleted_mark(h, 3, 5, 0, 9, 77, &mut old);
         assert!(!pingo_settings_import(h, copy.as_ptr(), copy.len() - 1) && !pingo_settings_import(h, std::ptr::null(), 0));
-        assert!(pingo_settings_import(h, copy.as_ptr(), copy.len())); assert_eq!(pingo_deleted_time(h, 5, 0, 9), 77);
+        assert!(pingo_settings_import(h, copy.as_ptr(), copy.len())); assert_eq!(pingo_deleted_time(h, 3, 5, 0, 9), 77);
         let mut out = vec![0u8; pingo_settings_export(h, std::ptr::null_mut(), 0)];
         assert_eq!(pingo_settings_export(h, out.as_mut_ptr(), out.len()), copy.len()); assert_eq!(out, copy);
         pingo_close(h);

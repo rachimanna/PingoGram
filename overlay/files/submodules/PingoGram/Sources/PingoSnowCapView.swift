@@ -19,8 +19,8 @@ public struct PingoSnow {
     let message: String
     let deletedAt: Int32
 
-    public init?(peer: Int64, space: Int32, id: Int32, place: Place, frame: CGRect, isDark: Bool) {
-        guard let time = PingoCore.shared?.deletionTime(peer: peer, space: space, id: id) else {
+    public init?(account: Int64, peer: Int64, space: Int32, id: Int32, place: Place, frame: CGRect, isDark: Bool) {
+        guard let time = PingoCore.shared?.deletionTime(account: account, peer: peer, space: space, id: id) else {
             return nil
         }
         self.place = place

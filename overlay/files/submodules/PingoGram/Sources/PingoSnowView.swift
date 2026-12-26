@@ -17,6 +17,7 @@ final class PingoSnowView: UIView {
     private var isDark: Bool?
     private var laidOut = CGSize.zero
     private var isFalling = false
+    private var isMoving = false
     private let place: Place
 
     init(_ place: Place) {
@@ -39,9 +40,25 @@ final class PingoSnowView: UIView {
                 duration: middle ? .random(in: 19 ... 27) : .random(in: 28 ... 40), phase: .random(in: 0 ... 1)
             ))
         }
+        for name in [UIAccessibility.reduceMotionStatusDidChangeNotification, UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
+
+    /// Snow follows "Reduce Motion" at once, and starts again if the system stopped it.
+    @objc private func somethingChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            let moves = self.isFalling && !UIAccessibility.isReduceMotionEnabled
+            if moves != self.isMoving || (moves && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
+                self.restart()
+            }
+        }
+    }
 
     private static func powder(_ white: UIColor) -> CGImage? {
         let size = CGSize(width: 6, height: 6)
@@ -114,6 +131,7 @@ final class PingoSnowView: UIView {
             return
         }
         let moves = self.isFalling && !UIAccessibility.isReduceMotionEnabled
+        self.isMoving = moves
         for flake in self.flakes {
             func place(_ u: CGFloat) -> CGPoint {
                 return CGPoint(x: flake.x * (size.width + 20) - 10 + sin(u * 2 * .pi * flake.turns + flake.shift) * flake.sway, y: -30 + u * (size.height + 60))

@@ -1,18 +1,95 @@
 import Foundation
 import Postbox
+import SwiftSignalKit
 
 /// Photos and videos of deleted messages. The server no longer has them, so clearing the cache must not take them.
 /// Each file gets a second name in a folder of its own: that takes no space, and the file lives while either name does.
 /// `MediaBox` leaves a file with such a second name alone unless it is told to remove it for good.
 public enum PingoKeptMedia {
-    /// One after another: a message can be kept and removed again right away.
+    /// For one account. Above it the files kept first become ordinary cache again.
+    public static let most: Int64 = 2 << 30
+
+    /// Everything here runs on it, one after another: a message can be kept and removed again right away.
     private static let queue = DispatchQueue(label: "app.pingogram.kept-media", qos: .utility)
+    /// How much each folder holds, counted once and then kept up to date. Used on the queue only.
+    private nonisolated(unsafe) static var sizes: [String: Int64] = [:]
+
+    /// Files that are kept as soon as they finish loading. Used on the queue only.
+    private nonisolated(unsafe) static var waiting: [String: Disposable] = [:]
 
     private static func names(_ mediaBox: MediaBox) -> [String] {
         return (try? FileManager.default.contentsOfDirectory(atPath: mediaBox.pingoKeptFolder)) ?? []
     }
 
-    static func keep(_ message: Message, mediaBox: MediaBox) {
+    private static func info(_ path: String) -> (size: Int64, kept: Date)? {
+        guard let info = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.fileSizeKey, .addedToDirectoryDateKey]), let size = info.fileSize else {
+            return nil
+        }
+        return (Int64(size), info.addedToDirectoryDate ?? .distantPast)
+    }
+
+    private static func counted(_ mediaBox: MediaBox) -> Int64 {
+        if let size = self.sizes[mediaBox.pingoKeptFolder] {
+            return size
+        }
+        let size = self.names(mediaBox).reduce(Int64(0)) { $0 + (self.info(mediaBox.pingoKeptPath(MediaResourceId($1)))?.size ?? 0) }
+        self.sizes[mediaBox.pingoKeptFolder] = size
+        return size
+    }
+
+    private static func link(_ id: MediaResourceId, mediaBox: MediaBox) {
+        let size = self.counted(mediaBox), path = mediaBox.pingoKeptPath(id)
+        guard (try? FileManager.default.linkItem(atPath: mediaBox.storePathsForId(id).complete, toPath: path)) != nil else {
+            return
+        }
+        self.sizes[mediaBox.pingoKeptFolder] = size + (self.info(path)?.size ?? 0)
+        self.trim(mediaBox)
+    }
+
+    private static func wait(_ id: MediaResourceId, mediaBox: MediaBox) {
+        let path = mediaBox.pingoKeptPath(id)
+        guard self.waiting[path] == nil else {
+            return
+        }
+        self.waiting[path] = (mediaBox.resourceData(id: id)
+        |> filter { $0.complete }
+        |> take(1)
+        |> timeout(600.0, queue: Queue.concurrentDefaultQueue(), alternate: .complete())).startStrict(next: { _ in
+            self.queue.async {
+                if self.waiting[path] != nil {
+                    self.link(id, mediaBox: mediaBox)
+                }
+            }
+        }, completed: {
+            self.queue.async {
+                self.waiting.removeValue(forKey: path)?.dispose()
+            }
+        })
+    }
+
+    private static func unlink(_ id: MediaResourceId, mediaBox: MediaBox) {
+        let size = self.counted(mediaBox), path = mediaBox.pingoKeptPath(id)
+        if let file = self.info(path), (try? FileManager.default.removeItem(atPath: path)) != nil {
+            self.sizes[mediaBox.pingoKeptFolder] = max(0, size - file.size)
+        }
+    }
+
+    private static func trim(_ mediaBox: MediaBox) {
+        guard self.counted(mediaBox) > self.most else {
+            return
+        }
+        let files = self.names(mediaBox).map { MediaResourceId($0) }.map { ($0, self.info(mediaBox.pingoKeptPath($0))?.kept ?? .distantPast) }
+        for (id, _) in files.sorted(by: { $0.1 < $1.1 }) {
+            // A little more than needed, so this does not run for every next file.
+            guard self.counted(mediaBox) > self.most / 10 * 9 else {
+                return
+            }
+            self.unlink(id, mediaBox: mediaBox)
+        }
+    }
+
+    /// `waits` is for media that is on the screen while it still loads.
+    static func keep(_ message: Message, mediaBox: MediaBox, waits: Bool = false) {
         var ids: [MediaResourceId] = []
         addMessageMediaResourceIdsToRemove(message: message, resourceIds: &ids)
         guard !ids.isEmpty else {
@@ -21,14 +98,18 @@ public enum PingoKeptMedia {
         self.queue.async {
             try? FileManager.default.createDirectory(atPath: mediaBox.pingoKeptFolder, withIntermediateDirectories: true)
             for id in ids {
-                try? FileManager.default.linkItem(atPath: mediaBox.storePathsForId(id).complete, toPath: mediaBox.pingoKeptPath(id))
+                if waits && !FileManager.default.fileExists(atPath: mediaBox.storePathsForId(id).complete) {
+                    self.wait(id, mediaBox: mediaBox)
+                } else {
+                    self.link(id, mediaBox: mediaBox)
+                }
             }
         }
     }
 
     /// The messages are being removed for good: their files become ordinary cache again.
     static func release(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox) {
-        guard FileManager.default.fileExists(atPath: mediaBox.pingoKeptFolder) else {
+        guard self.hasFiles(mediaBox) else {
             return
         }
         var resourceIds: [MediaResourceId] = []
@@ -37,12 +118,29 @@ public enum PingoKeptMedia {
                 addMessageMediaResourceIdsToRemove(message: message, resourceIds: &resourceIds)
             }
         }
+        self.release(resourceIds, mediaBox: mediaBox)
+    }
+
+    static func hasFiles(_ mediaBox: MediaBox) -> Bool {
+        return FileManager.default.fileExists(atPath: mediaBox.pingoKeptFolder)
+    }
+
+    static func release(media: [Media], mediaBox: MediaBox) {
+        var resourceIds: [MediaResourceId] = []
+        for item in media {
+            addMessageMediaResourceIdsToRemove(media: item, resourceIds: &resourceIds)
+        }
+        self.release(resourceIds, mediaBox: mediaBox)
+    }
+
+    private static func release(_ resourceIds: [MediaResourceId], mediaBox: MediaBox) {
         guard !resourceIds.isEmpty else {
             return
         }
         self.queue.async {
             for id in resourceIds {
-                unlink(mediaBox.pingoKeptPath(id))
+                self.waiting.removeValue(forKey: mediaBox.pingoKeptPath(id))?.dispose()
+                self.unlink(id, mediaBox: mediaBox)
             }
         }
     }
@@ -58,28 +156,30 @@ public enum PingoKeptMedia {
                     try? FileManager.default.linkItem(atPath: mediaBox.pingoKeptPath(id), toPath: path)
                 }
             }
+            self.trim(mediaBox)
         }
     }
 
-    /// How much space they take. Reads the disk: not for the main thread.
+    /// How much space they take. The first answer reads the disk: not for the main thread.
     public static func size(_ account: Account) -> Int64 {
-        let mediaBox = account.postbox.mediaBox
-        return self.names(mediaBox).reduce(0) { total, name in
-            let size = (try? FileManager.default.attributesOfItem(atPath: mediaBox.pingoKeptPath(MediaResourceId(name))))?[.size] as? NSNumber
-            return total + (size?.int64Value ?? 0)
-        }
+        return self.queue.sync { self.counted(account.postbox.mediaBox) }
     }
 
-    /// Removes the photos and videos; the messages stay. Not for the main thread.
+    /// Removes the photos and videos of one account; the messages stay. Not for the main thread.
     public static func clear(_ account: Account) {
         let mediaBox = account.postbox.mediaBox
-        let ids = self.queue.sync { () -> [MediaResourceId] in
+        self.queue.sync {
             let ids = self.names(mediaBox).map { MediaResourceId($0) }
             try? FileManager.default.removeItem(atPath: mediaBox.pingoKeptFolder)
-            return ids
-        }
-        if !ids.isEmpty {
-            let _ = mediaBox.removeCachedResources(ids, force: true).start()
+            self.sizes[mediaBox.pingoKeptFolder] = nil
+            guard !ids.isEmpty else {
+                return
+            }
+            // Nothing new is kept until the old files are gone, or it could go with them.
+            let done = DispatchSemaphore(value: 0)
+            let removal = mediaBox.removeCachedResources(ids, force: true).start(completed: { done.signal() })
+            _ = done.wait(timeout: .now() + 60)
+            removal.dispose()
         }
     }
 }

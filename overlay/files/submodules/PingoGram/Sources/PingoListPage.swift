@@ -48,8 +48,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.field.keyboardAppearance = self.style.isDark ? .dark : .light
         self.field.attributedPlaceholder = NSAttributedString(string: self.kind == .filterWords ? "Новое слово" : "Новый ответ", attributes: [.foregroundColor: self.style.secondary])
         self.note.apply(style: self.style)
-        self.note.text = self.message ?? (self.kind == .filterWords ? "Сообщения с этими словами не будут видны в чатах." : "Нажмите на фразу, чтобы скопировать её и вставить в чат.")
-        self.add.isEnabled = !(self.field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        self.updateEntry()
         let items = self.items
         self.list.isHidden = items.isEmpty
         self.list.update(items.map { PingoRow(title: $0, trailing: .delete, opens: self.kind == .replies) }, style: self.style, animated: animated) { i, row in
@@ -71,6 +70,12 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.relayout()
     }
 
+    /// All that changes while the user types.
+    private func updateEntry() {
+        self.note.text = self.message ?? (self.kind == .filterWords ? "Сообщения с этими словами не будут видны в чатах." : "Нажмите на фразу, чтобы скопировать её и вставить в чат.")
+        self.add.isEnabled = !(self.field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         var y = y + 24
         self.entry.frame = CGRect(x: x, y: y, width: width, height: 56)
@@ -87,8 +92,13 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
     }
 
     @objc private func typed() {
+        let hadMessage = self.message != nil
         self.message = nil
-        self.reload(animated: false)
+        self.updateEntry()
+        if hadMessage {
+            // The note can be shorter now.
+            self.relayout()
+        }
     }
 
     @objc private func addPressed() {

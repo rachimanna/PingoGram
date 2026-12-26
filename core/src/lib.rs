@@ -43,7 +43,7 @@ pub struct State {
     pub level: u16,
     /// The user's own profile shows a verification mark on this phone.
     pub verified: bool,
-    /// Ghost mode: what the server is not told. Bits: 1 online, 2 read, 4 typing, 8 stories.
+    /// Ghost mode: what the server is not told. Bits: 1 online, 2 read, 4 typing, 8 stories, 16 screenshots.
     pub ghost: u8,
     /// Whose mark. The app knows what the numbers mean; three bits are kept.
     pub seal: u8,

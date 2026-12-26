@@ -53,8 +53,12 @@ private func pingoKeepOneshot(stored: Message, new: StoreMessage, mediaBox: Medi
         }
     }
     // Without a timer it was kept before, and a history page or an edit brings the burned version again.
-    PingoKeptMedia.keep(stored, mediaBox: mediaBox)
-    return StoreMessage(id: new.id, customStableId: new.customStableId, globallyUniqueId: new.globallyUniqueId, groupingKey: new.groupingKey, threadId: new.threadId, timestamp: new.timestamp, flags: new.flags, tags: stored.tags, globalTags: stored.globalTags, localTags: new.localTags, forwardInfo: new.forwardInfo, authorId: new.authorId, text: new.text, attributes: new.attributes.filter { !($0 is AutoclearTimeoutMessageAttribute) }, media: stored.media)
+    PingoKeptMedia.keep(stored, mediaBox: mediaBox, waits: true)
+    let attributes = new.attributes.filter { !($0 is AutoclearTimeoutMessageAttribute) }
+    // One-time media is stored outside "photos and videos", and the viewer shows a black screen for what is not there.
+    let entities = attributes.first(where: { $0 is TextEntitiesMessageAttribute }) as? TextEntitiesMessageAttribute
+    let tags = tagsForStoreMessage(incoming: true, attributes: attributes, media: stored.media, textEntities: entities?.entities, isPinned: stored.tags.contains(.pinned)).0
+    return StoreMessage(id: new.id, customStableId: new.customStableId, globallyUniqueId: new.globallyUniqueId, groupingKey: new.groupingKey, threadId: new.threadId, timestamp: new.timestamp, flags: new.flags, tags: stored.tags.union(tags), globalTags: stored.globalTags, localTags: new.localTags, forwardInfo: new.forwardInfo, authorId: new.authorId, text: new.text, attributes: attributes, media: stored.media)
 }
 
 private func pingoIsDownloaded(_ media: [Media], mediaBox: MediaBox) -> Bool {

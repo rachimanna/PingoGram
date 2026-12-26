@@ -24,13 +24,17 @@ func pingoConnect() {
         if isMine { facts.insert(.deletedByMe) }
         if isAutoDelete { facts.insert(.autoDelete) }
         return core.shouldKeepDeleted(facts)
-    }, mark: { peer, namespace, id, time in
-        guard let old = PingoCore.shared?.markDeleted(peer: peer, space: namespace, id: id, at: time) else {
+    }, mark: { account, peer, namespace, id, time in
+        guard let old = PingoCore.shared?.markDeleted(account: account, peer: peer, space: namespace, id: id, at: time) else {
             return nil
         }
         return (peer: old.peer, namespace: old.space, id: old.id)
-    }, isMarked: { peer, namespace, id in
-        return PingoCore.shared?.deletionTime(peer: peer, space: namespace, id: id) != nil
+    }, isMarked: { account, peer, namespace, id in
+        return PingoCore.shared?.deletionTime(account: account, peer: peer, space: namespace, id: id) != nil
+    }, marked: { account, peer in
+        return PingoCore.shared?.deleted(account: account, peer: peer).map { (namespace: $0.space, id: $0.id) } ?? []
+    }, forget: { account, peer, namespace, id in
+        PingoCore.shared?.forgetDeleted(account: account, peer: peer, space: namespace, id: id)
     })
     PingoGhost.install { trace in
         guard let core = PingoCore.shared else {
@@ -41,6 +45,7 @@ func pingoConnect() {
         case .read: return core.isOn(.ghostRead)
         case .typing: return core.isOn(.ghostTyping)
         case .stories: return core.isOn(.ghostStories)
+        case .screenshots: return core.isOn(.ghostScreenshots)
         }
     }
     PingoRestrictions.install(PingoRestrictions(keepsOneshot: { isSecretChat, isViewOnce, hasTimer, isMine in

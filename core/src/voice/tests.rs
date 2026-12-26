@@ -22,9 +22,10 @@ fn all(mut v: Voice, x: &[i16], step: usize) -> Vec<i16> {
     out
 }
 /// A stand-in for the network: gives the sound back.
-fn draw(v: &mut Voice) {
+fn draw(v: &mut Voice) { draw_with(v, Some(&[0.1; WAVE])) }
+fn draw_with(v: &mut Voice, wave: Option<&[f32]>) {
     let (mut s, mut n, mut a, mut b, mut h) = (vec![0.0; WINDOW * BINS], vec![0.0; WINDOW * CHANNELS], vec![0.0; PERSON], vec![0.0; PERSON], vec![0.0; LISTEN * BINS]);
-    loop { let due = v.is_due(); let job = v.job(&mut s, &mut n, &mut a, &mut b, &mut h); if due { assert!(!matches!(job, Job::None)) } match job { Job::None => break, Job::Convert => v.drawn(Some(&vec![0.1; WAVE])), Job::Listen => { assert!(v.listened(Some(&[0.5; PERSON])).is_some()) } } }
+    loop { let job = v.job(&mut s, &mut n, &mut a, &mut b, &mut h); assert!(!matches!(job, Job::None) || !v.is_due()); match job { Job::None => break, Job::Convert => v.drawn(wave), Job::Listen => { assert!(v.listened(Some(&[0.5; PERSON])).is_some()) } } }
 }
 #[test] fn characters_change_the_pitch() {
     for rate in [48000.0f32, 16000.0] {
@@ -74,6 +75,46 @@ fn draw(v: &mut Voice) {
         v.finish(); draw(&mut v); v.flush(); v.pull(&mut b);
     }
 }
+fn level(x: &[i16]) -> f32 { (x.iter().map(|v| (*v as f32).powi(2)).sum::<f32>() / x.len().max(1) as f32).sqrt() }
+/// When a call first hears something, in milliseconds.
+#[test] fn short_pieces_come_sooner() {
+    let x = buzz(130.0, 48000.0, 3.0);
+    let late = |pace: Option<Pace>| {
+        let mut v = Voice::new(0, true, true, 48000.0, None); if let Some(p) = pace { v.set_pace(p) } let mut b = [0i16; 480]; let mut first = None;
+        for (i, c) in x.chunks_exact(480).enumerate() { v.push(c); draw(&mut v); v.pull(&mut b); if v.is_playing() && first.is_none() { first = Some(i * 10) } if first.is_some() { assert!(v.is_playing(), "a hitch at {i} with {pace:?}") } }
+        first.unwrap()
+    };
+    let (calm, quick, quickest) = (late(None), late(Some(Pace::QUICK)), late(Some(Pace::QUICKEST)));
+    println!("{calm} {quick} {quickest}"); assert!(calm < 340 && quick < 220 && quickest < 170, "{calm} {quick} {quickest}");
+}
+#[test] fn a_network_that_fails_leaves_no_silence() {
+    let x = buzz(120.0, 48000.0, 4.0); let mut out = Vec::new(); let mut b = [0i16; 960];
+    let mut v = Voice::new(0, true, false, 48000.0, None);
+    for c in x.chunks(960) { v.push(c); draw_with(&mut v, None); let n = v.pull(&mut b); out.extend(&b[..n]) }
+    v.finish(); draw_with(&mut v, None); v.flush(); loop { let n = v.pull(&mut b); out.extend(&b[..n]); if n == 0 { break } }
+    assert!((out.len() as isize - x.len() as isize).abs() < 1100);
+    for (i, c) in out[24000..out.len() - 9600].chunks(2400).enumerate() { assert!(level(c) > level(&x) * 0.2, "silence at {i}: {} of {}", level(c), level(&x)) }
+    let got = pitch(&out, 48000.0); assert!((got / 182.0 - 1.0).abs() < 0.12, "{got}");
+}
+#[test] fn a_late_network_catches_up_without_losing_words() {
+    let x = buzz(120.0, 48000.0, 6.0); let mut v = Voice::new(0, true, true, 48000.0, None); v.set_pace(Pace::QUICKEST); let mut b = [0i16; 480]; let mut silent = 0;
+    for (i, c) in x.chunks_exact(480).enumerate() { v.push(c); if !(200..240).contains(&i) { draw(&mut v) } v.pull(&mut b); if i > 280 && level(&b) == 0.0 { silent += 1 } }
+    assert_eq!((v.hitches, silent), (1, 0));
+}
+#[test] fn the_network_rests_while_nothing_is_said() {
+    let mut x = buzz(120.0, 48000.0, 2.0); let said = x.len(); x.resize(said * 3, 3); let mut v = Voice::new(0, true, false, 48000.0, None); let (mut jobs, mut out) = (vec![], 0); let mut o = [0i16; 960];
+    let (mut s, mut n, mut a, mut b, mut h) = (vec![0.0; WINDOW * BINS], vec![0.0; WINDOW * CHANNELS], vec![0.0; PERSON], vec![0.0; PERSON], vec![0.0; LISTEN * BINS]);
+    for (i, c) in x.chunks(960).enumerate() { v.push(c); loop { match v.job(&mut s, &mut n, &mut a, &mut b, &mut h) { Job::None => break, Job::Convert => { jobs.push(i * 960); v.drawn(Some(&[0.1; WAVE])) } Job::Listen => { v.listened(None); } } } out += v.pull(&mut o) }
+    assert!(jobs.len() > 8 && *jobs.last().unwrap() < said + 24000 && out > x.len() - 24000, "{} {:?} {out}", jobs.len(), jobs.last());
+}
+#[test] fn hiss_comes_from_the_original() {
+    let mut n = Noise::new(); let mut high = Biquad::high(4000.0, 0.7, RATE); let mut b = Breath::new(RATE); let mut much = [0.0f32; 3];
+    let voice: Vec<f32> = buzz(120.0, RATE, 1.0).iter().map(|v| *v as f32 / 32768.0).collect();
+    for v in &voice { much[0] = much[0].max(b.run(*v)) }
+    let mut sum = 0.0; for i in 0..4000 { let u = b.run(high.run(n.next()) * 0.1); if i > 1000 { sum += u } } much[1] = sum / 3000.0;
+    for i in 0..4000 { let u = b.run(high.run(n.next()) * 0.0005); if i > 2000 { much[2] = much[2].max(u) } }
+    assert!(much[0] < 0.4 && much[1] > 0.9 && much[2] == 0.0, "{much:?}");
+}
 #[test] fn the_call_loads_the_network_and_works() {
     use super::ffi::*;
     let mut b = [0i16; 480]; let x = buzz(120.0, 48000.0, 6.0);
@@ -92,6 +133,15 @@ fn draw(v: &mut Voice) {
             }
         }
         assert!(jobs > 25 && heard == 1, "{jobs} {heard}"); assert!(b.iter().any(|v| *v != 0));
+        // Another voice, the user's own and back: always some sound. The noise of the last choice is not in the next call.
+        let mut quiet = 0;
+        for (k, c) in x.chunks_exact(480).take(400).enumerate() {
+            match k { 100 => pingo_voice_live_set(3, 0.0, std::ptr::null()), 200 => pingo_voice_live_set(-1, 0.0, std::ptr::null()), 300 => pingo_voice_live_set(0, 0.0, std::ptr::null()), 350 => { pingo_voice_live_network(2) } _ => {} }
+            b.copy_from_slice(c); pingo_voice_live_filter(b.as_mut_ptr(), 480, 48000);
+            while pingo_voice_live_wait(1) == 2 { let [a, n, m, w, h] = &mut s; match pingo_voice_job(std::ptr::null(), a.as_mut_ptr(), n.as_mut_ptr(), m.as_mut_ptr(), w.as_mut_ptr(), h.as_mut_ptr()) { 1 => pingo_voice_drawn(std::ptr::null(), vec![0.1; WAVE].as_ptr()), 2 => { pingo_voice_listened(std::ptr::null(), std::ptr::null()); } _ => break } }
+            if k > 40 && b.iter().all(|v| *v == 0) { quiet += 1; print!("q{k} ") }
+        }
+        assert_eq!(quiet, 0);
         pingo_voice_live_network(0); pingo_voice_live_set(-1, 0.0, std::ptr::null());
     }
 }

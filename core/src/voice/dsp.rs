@@ -119,6 +119,7 @@ impl Leveller {
     pub fn new(rate: f32) -> Self {
         Self { env: Biquad::low(25.0, 0.7, rate), open: Biquad::low(30.0, 0.6, rate), peak: 1e-6, heard: 0.0, made: 0.0, gain: 1.0 }
     }
+    pub fn gain(&self) -> f32 { self.gain }
     #[inline]
     pub fn run(&mut self, original: f32, y: f32) -> f32 {
         let e = self.env.run(y * y).max(0.0);
@@ -134,5 +135,28 @@ impl Leveller {
         let z = y * open * self.gain;
         // Straight up to half of full scale, then bends instead of cracking.
         if z.abs() < 0.5 { z } else { z.signum() * (0.5 + 0.5 * ((z.abs() - 0.5) / 0.5).tanh()) }
+    }
+}
+
+/// Finds the sounds made without the voice, such as s, sh, ch and f. They say nothing about who speaks, and the network
+/// blurs them, so they are taken from the original.
+pub struct Breath { high: Biquad, all: f32, hiss: f32, peak: f32, near: f32, ahead: usize }
+impl Breath {
+    pub fn new(rate: f32) -> Self {
+        let ms = 6.0 * rate / 1000.0;
+        Self { high: Biquad::high(2500.0, 0.707, rate), all: 0.0, hiss: 0.0, peak: 1e-6, near: 1.0 / ms, ahead: ms as usize }
+    }
+    /// It wants to hear so many samples ahead of the one it answers for.
+    pub fn ahead(&self) -> usize { self.ahead }
+    /// How much of the original to take, up to 1.
+    #[inline]
+    pub fn run(&mut self, x: f32) -> f32 {
+        let h = self.high.run(x);
+        self.hiss += (h * h - self.hiss) * self.near;
+        self.all += (x * x - self.all) * self.near;
+        self.peak = (self.peak * 0.999_99).max(self.all).max(1e-6);
+        // Hiss of the room is not speech.
+        let loud = ((self.all / self.peak).sqrt() / 0.03 - 0.7).clamp(0.0, 1.0);
+        ((self.hiss / (self.all + 1e-9) - 0.25) / 0.3).clamp(0.0, 1.0) * loud
     }
 }

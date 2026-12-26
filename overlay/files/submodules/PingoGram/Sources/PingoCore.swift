@@ -19,9 +19,10 @@ public final class PingoCore: @unchecked Sendable {
         case ghostRead = 12
         case ghostTyping = 13
         case ghostStories = 14
+        case ghostScreenshots = 15
 
         /// What ghost mode hides from others.
-        public static let ghost: [Feature] = [.ghostOnline, .ghostRead, .ghostTyping, .ghostStories]
+        public static let ghost: [Feature] = [.ghostOnline, .ghostRead, .ghostTyping, .ghostStories, .ghostScreenshots]
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {
@@ -75,6 +76,8 @@ public final class PingoCore: @unchecked Sendable {
     private var isSaveDue = false
     /// What the Keychain has now; used on the save queue only.
     private var savedCopy: Data?
+    /// Saves that went wrong one after another; used on the save queue only.
+    private var failures = 0
 
     /// The previous settings file was damaged and set aside; the app started with defaults.
     public let recoveredFromDamage: Bool
@@ -89,8 +92,13 @@ public final class PingoCore: @unchecked Sendable {
         // The app was removed and installed again, or its file broke: the last copy still knows the settings.
         if status != 0, let copy = PingoVault.settings() {
             _ = copy.withUnsafeBytes { pingo_settings_import(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            self.save()
         }
-        self.save()
+        // Nothing changed yet, so nothing is written, unless the Keychain has another copy or none.
+        self.saveQueue.asyncAfter(deadline: .now() + 3) {
+            self.savedCopy = self.savedCopy ?? PingoVault.settings()
+            _ = self.saveCopy()
+        }
     }
 
     deinit {
@@ -123,30 +131,59 @@ public final class PingoCore: @unchecked Sendable {
         let isDue = self.isSaveDue
         self.isSaveDue = false
         self.saveLock.unlock()
-        if isDue, !pingo_save(self.handle) {
-            NSLog("PingoGram: could not save settings")
+        guard isDue else {
+            return
         }
-        if isDue {
-            self.saveCopy()
+        let isSaved = pingo_save(self.handle), isCopied = self.saveCopy()
+        if isSaved && isCopied {
+            self.failures = 0
+            return
+        }
+        NSLog("PingoGram: could not save settings, file \(isSaved), copy \(isCopied)")
+        // A full disk or a locked phone: again a little later, ten minutes in all. Then the next change tries.
+        self.failures += 1
+        guard self.failures <= 8 else {
+            return
+        }
+        self.saveLock.lock()
+        let isAlone = !self.isSaveDue
+        self.isSaveDue = true
+        self.saveLock.unlock()
+        if isAlone {
+            self.saveQueue.asyncAfter(deadline: .now() + pow(2, Double(self.failures))) { self.saveIfDue() }
         }
     }
 
     /// Marks of deleted messages are not in it, so most saves change nothing here.
-    private func saveCopy() {
+    private func saveCopy() -> Bool {
         var copy = [UInt8](repeating: 0, count: pingo_settings_export(self.handle, nil, 0) + 256)
         let size = copy.withUnsafeMutableBufferPointer { pingo_settings_export(self.handle, $0.baseAddress, $0.count) }
         guard size > 0, size <= copy.count else {
-            return
+            return false
         }
         let data = Data(copy[..<size])
-        if data != self.savedCopy, PingoVault.save(settings: data) {
+        if data != self.savedCopy {
+            guard PingoVault.save(settings: data) else {
+                return false
+            }
             self.savedCopy = data
         }
+        return true
     }
 
-    /// Writes what is not written yet, for the moment the app leaves the screen.
+    /// Writes what is not written yet, for the moment the app leaves the screen. The system waits for it, the screen does
+    /// not.
     public func flush() {
-        self.saveQueue.sync { self.saveIfDue() }
+        self.saveLock.lock()
+        let isDue = self.isSaveDue
+        self.saveLock.unlock()
+        if isDue {
+            ProcessInfo.processInfo.performExpiringActivity(withReason: "PingoGram settings") { isExpired in
+                if !isExpired {
+                    self.saveQueue.sync { self.saveIfDue() }
+                }
+            }
+        }
     }
 
     // MARK: Switches
@@ -259,26 +296,29 @@ public final class PingoCore: @unchecked Sendable {
         return pingo_deleted_should_keep(self.handle, facts.rawValue)
     }
 
-    /// Returns an older message that no longer fits and has to be deleted for real.
-    public func markDeleted(peer: Int64, space: Int32, id: Int32, at time: Int32) -> (peer: Int64, space: Int32, id: Int32)? {
+    /// `account` is the number Telegram keeps the account under on this phone.
+    /// Returns an older message of the same account that no longer fits and has to be deleted for real.
+    public func markDeleted(account: Int64, peer: Int64, space: Int32, id: Int32, at time: Int32) -> (peer: Int64, space: Int32, id: Int32)? {
         var old = PingoKey()
-        let full = pingo_deleted_mark(self.handle, peer, space, id, time, &old)
+        let full = pingo_deleted_mark(self.handle, account, peer, space, id, time, &old)
         self.save()
         return full ? (old.peer, old.space, old.id) : nil
     }
 
-    public func deletionTime(peer: Int64, space: Int32, id: Int32) -> Int32? {
-        let time = pingo_deleted_time(self.handle, peer, space, id)
+    public func deletionTime(account: Int64, peer: Int64, space: Int32, id: Int32) -> Int32? {
+        let time = pingo_deleted_time(self.handle, account, peer, space, id)
         return time == 0 ? nil : time
     }
 
-    public func forgetDeleted(peer: Int64, space: Int32, id: Int32) {
-        _ = self.changed(pingo_deleted_forget(self.handle, peer, space, id))
+    public func forgetDeleted(account: Int64, peer: Int64, space: Int32, id: Int32) {
+        _ = self.changed(pingo_deleted_forget(self.handle, account, peer, space, id))
     }
 
-    public func forgetDeleted(peer: Int64) {
-        pingo_deleted_forget_peer(self.handle, peer)
-        self.save()
+    /// The deleted messages of one chat.
+    public func deleted(account: Int64, peer: Int64) -> [(space: Int32, id: Int32)] {
+        var keys = [PingoKey](repeating: PingoKey(), count: pingo_deleted_list(self.handle, account, peer, nil, 0))
+        let count = min(keys.count, keys.withUnsafeMutableBufferPointer { pingo_deleted_list(self.handle, account, peer, $0.baseAddress, $0.count) })
+        return keys[..<count].map { ($0.space, $0.id) }
     }
 
     // MARK: One-time media, stories, protected content

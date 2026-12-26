@@ -4,21 +4,17 @@ pub mod dsp;
 pub mod ffi;
 pub mod periods;
 
-use dsp::{Biquad, Leveller, Noise, Resampler, Spectrum, BINS, FRAME};
+use dsp::{Biquad, Breath, Leveller, Noise, Resampler, Spectrum, BINS, FRAME};
 use periods::{Shifter, Tune};
 use std::collections::VecDeque;
 
 /// Samples a second inside.
 pub const RATE: f32 = 22050.0;
 const HOP: usize = 256;
-/// The network sees 48 frames at once: 24 past ones, 16 new ones and 8 to know what comes next.
-const PAST: usize = 24;
-const NEW: usize = 16;
-const NEXT: usize = 8;
-pub const WINDOW: usize = PAST + NEW + NEXT;
-/// It draws the new frames and 4 more on either side.
-const EDGE: usize = 4;
-pub const WAVE: usize = (NEW + EDGE * 2) * HOP;
+/// The network sees 48 frames at once: past ones, new ones and a few to know what comes next.
+pub const WINDOW: usize = 48;
+/// It draws 24 of them, so there is something on either side of the new ones.
+pub const WAVE: usize = 24 * HOP;
 pub const CHANNELS: usize = 192;
 /// Numbers that describe how a person sounds.
 pub const PERSON: usize = 256;
@@ -71,21 +67,41 @@ pub fn needs_network(voice: u32) -> bool { recipe(voice, true, 0.0).person.is_so
 
 pub enum Job { None, Convert, Listen }
 
+/// How much of a new voice one job makes, and how much of what comes after it the network sees, in frames. In a call
+/// both are what the other side waits for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pace { pub new: usize, pub next: usize }
+impl Pace {
+    /// For recordings, and for phones that need long pieces to keep up.
+    pub const CALM: Self = Self { new: 16, next: 8 };
+    pub const QUICK: Self = Self { new: 8, next: 5 };
+    pub const QUICKEST: Self = Self { new: 4, next: 5 };
+    fn sees(self) -> usize { self.new + self.next }
+}
+/// The frame of the window where the wave begins that the network draws.
+const DRAWN: usize = 20;
+/// Everything before the new part that some pace looks at.
+const HISTORY: usize = WINDOW - Pace::QUICKEST.new - Pace::QUICKEST.next;
+
 /// Keeps what the network has to see and joins the pieces it draws.
 struct Network {
     wants: [f32; PERSON], mine: [f32; PERSON],
     x: Vec<f32>, spectrum: Spectrum, frames: Vec<f32>, noise: Vec<f32>, rng: Noise,
-    held: [f32; HOP], first: bool, busy: bool,
+    held: [f32; HOP], first: bool, busy: Option<Pace>, pace: Pace,
     speech: Vec<f32>, listening: bool, heard: bool, loudest: f32,
+    /// Samples it gave out.
+    made: usize,
+    /// How loud each frame is, and the loudest one, which is slowly forgotten.
+    levels: VecDeque<f32>, peak: f32,
 }
 impl Network {
-    fn new(i: usize, mine: Option<[f32; PERSON]>) -> Self {
+    fn new(i: usize, mine: Option<[f32; PERSON]>, pace: Pace) -> Self {
         let mut n = Self {
             wants: person(i), mine: mine.unwrap_or_else(|| person(NOBODY)), x: vec![0.0; (FRAME - HOP) / 2],
-            spectrum: Spectrum::new(), frames: vec![1e-3; PAST * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: false,
-            speech: Vec::new(), listening: false, heard: false, loudest: 0.0,
+            spectrum: Spectrum::new(), frames: vec![1e-3; HISTORY * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: None, pace,
+            speech: Vec::new(), listening: false, heard: false, loudest: 0.0, made: 0, levels: std::iter::repeat_n(0.0, HISTORY).collect(), peak: 1.0,
         };
-        n.more_noise(PAST);
+        n.more_noise(HISTORY);
         n
     }
     fn more_noise(&mut self, frames: usize) { for _ in 0..frames * CHANNELS { self.noise.push(self.rng.next() * 0.3) } }
@@ -95,9 +111,11 @@ impl Network {
             let from = self.frames.len();
             self.spectrum.run(&self.x[at..at + FRAME], &mut self.frames);
             self.more_noise(1);
+            let frame = &self.frames[from..];
+            let level: f32 = frame.iter().map(|v| v * v).sum();
+            self.levels.push_back(level);
+            self.peak = (self.peak * 0.9995).max(level).max(1.0);
             if !self.heard {
-                let frame = &self.frames[from..];
-                let level: f32 = frame.iter().map(|v| v * v).sum();
                 self.loudest = self.loudest.max(level);
                 if level > 1.0 && level > self.loudest * 0.003 && self.speech.len() < LISTEN * BINS { self.speech.extend_from_slice(frame) }
             }
@@ -105,16 +123,31 @@ impl Network {
         }
         self.x.drain(..at);
     }
+    /// Frames that came and did not become a voice yet.
+    fn waiting(&self) -> usize { self.frames.len() / BINS - HISTORY + (self.x.len() + HOP).saturating_sub(FRAME) / HOP }
+    /// A job that comes late takes a longer piece, so nothing has to be left out.
+    fn next_job(&self) -> Option<Pace> {
+        [Pace::CALM, self.pace].into_iter().find(|p| self.waiting() >= p.sees())
+    }
+    /// Nothing is said there: half of every call is listening, and the network can rest.
+    fn is_quiet(&self, pace: Pace) -> bool {
+        self.levels.iter().skip(HISTORY - 4).take(4 + pace.sees()).all(|v| *v < self.peak * 0.0004)
+    }
+    fn forget(&mut self, count: usize) {
+        self.frames.drain(..count * BINS); self.noise.drain(..count * CHANNELS); self.levels.drain(..count);
+    }
     /// Channel by channel, as the network wants it.
     fn turn(from: &[f32], width: usize, count: usize, out: &mut [f32]) {
         for (t, frame) in from.chunks_exact(width).take(count).enumerate() { for (c, v) in frame.iter().enumerate() { out[c * count + t] = *v } }
     }
-    fn joined(&mut self, wave: &[f32], out: &mut Vec<f32>) {
-        let a = &wave[(EDGE - 1) * HOP..][..(NEW + 1) * HOP];
+    /// `a` begins one hop before the new part.
+    fn joined(&mut self, a: &[f32], out: &mut Vec<f32>) {
+        let end = a.len() - HOP;
         if !self.first { out.extend((0..HOP).map(|i| { let up = i as f32 / HOP as f32; self.held[i] * (1.0 - up) + a[i] * up })) }
-        out.extend_from_slice(&a[HOP..NEW * HOP]);
-        self.held.copy_from_slice(&a[NEW * HOP..]);
+        out.extend_from_slice(&a[HOP..end]);
+        self.held.copy_from_slice(&a[end..]);
         self.first = false;
+        self.made += out.len();
     }
 }
 
@@ -126,8 +159,13 @@ pub struct Voice {
     came: usize, went: usize, ended: bool,
     /// How much a live conversation keeps in reserve.
     reserve: usize, playing: bool,
+    /// Counts from 0 to 1 while the sound comes back after a hitch.
+    fade: f32, tail: f32, hitches: usize, waited: usize,
+    number: u32, breath: Option<Breath>,
     inside: Vec<f32>, middle: Vec<f32>, last: Vec<f32>, outside: Vec<f32>,
 }
+/// So long does the sound take to come back after a hitch.
+const FADE: f32 = 240.0;
 impl Voice {
     /// `live` is a conversation: `pull` always gives as much as asked for. Otherwise nothing is added or lost.
     pub fn new(voice: u32, network: bool, live: bool, rate: f64, mine: Option<[f32; PERSON]>) -> Self { Self::tuned(voice, 0.0, network, live, rate, mine) }
@@ -139,14 +177,19 @@ impl Voice {
         let one = [a, b, c, d];
         Self {
             coming: Resampler::new(rate, RATE as f64), going: Resampler::new(RATE as f64, rate), rate, live,
-            reserve: (rate * if r.person.is_some() { 0.06 } else { 0.012 }) as usize,
-            network: r.person.map(|p| Network::new(p.0, mine)), shifter: (!r.shift.is_empty()).then(|| Shifter::new(&r.shift)),
+            reserve: (rate * if r.person.is_some() { 0.035 } else { 0.012 }) as usize,
+            fade: 0.0, tail: 0.0, hitches: 0, waited: 0, number: voice, breath: r.person.is_some().then(|| Breath::new(RATE)),
+            network: r.person.map(|p| Network::new(p.0, mine, Pace::CALM)), shifter: (!r.shift.is_empty()).then(|| Shifter::new(&r.shift)),
             finish: r.finish, radio: std::array::from_fn(|i| one[i % 4].clone()), peak: 0.05,
             level: Leveller::new(RATE), dry: VecDeque::new(), made: VecDeque::new(), came: 0, went: 0, ended: false, playing: false,
             inside: Vec::new(), middle: Vec::new(), last: Vec::new(), outside: Vec::new(),
         }
     }
     pub fn rate(&self) -> f64 { self.rate }
+    /// For a call. A recording has time for the best quality.
+    pub fn set_pace(&mut self, pace: Pace) { if let (true, Some(n)) = (self.live, &mut self.network) { n.pace = pace } }
+    /// Whether a call can hear it already.
+    pub fn is_playing(&self) -> bool { self.playing }
     pub fn push(&mut self, x: &[i16]) {
         if self.ended { return }
         self.inside.clear();
@@ -160,7 +203,7 @@ impl Voice {
         if let Some(n) = &mut self.network {
             n.x.extend_from_slice(&x);
             // The network does not keep up: what was not turned into a voice in time is left out, not piled up.
-            let most = NEW * HOP * 4;
+            let most = Pace::CALM.new * HOP * 4;
             if self.live && n.x.len() > most + FRAME {
                 let extra = (n.x.len() - most - FRAME) / HOP * HOP;
                 n.x.drain(..extra); self.dry.drain(..extra.min(self.dry.len())); self.came -= extra;
@@ -180,6 +223,10 @@ impl Voice {
             let k = match self.finish { Finish::Nothing => 0.0, Finish::Soft(k) => k, Finish::Radio => 2.2 };
             if k > 0.0 { self.peak = (self.peak * 0.999_95).max(y.abs()).max(0.01); y = (k * y / self.peak).tanh() / k.tanh() * self.peak }
             if let Finish::Radio = self.finish { for f in &mut self.radio[4..] { y = f.run(y) } }
+            if let Some(b) = &mut self.breath {
+                let much = b.run(self.dry.get(b.ahead()).copied().unwrap_or(0.0));
+                if much > 0.0 { y += (self.dry.front().copied().unwrap_or(0.0) / self.level.gain() - y) * much }
+            }
             let dry = self.dry.pop_front().unwrap_or(0.0);
             self.last.push(self.level.run(dry, y));
         }
@@ -190,34 +237,52 @@ impl Voice {
     }
     /// Cheap to ask: whether `job` has something for the network.
     pub fn is_due(&self) -> bool {
-        self.network.as_ref().is_some_and(|n| !n.busy && !n.listening && n.frames.len() / BINS + (n.x.len() + HOP).saturating_sub(FRAME) / HOP >= WINDOW)
+        self.network.as_ref().is_some_and(|n| n.busy.is_none() && !n.listening && n.next_job().is_some())
     }
     /// What the network has to do next. The arrays are filled when it is not `None`; then `drawn` or `listened` is due.
     pub fn job(&mut self, spectrum: &mut [f32], noise: &mut [f32], mine: &mut [f32], wants: &mut [f32], heard: &mut [f32]) -> Job {
         let Some(n) = &mut self.network else { return Job::None };
-        if n.busy || n.listening { return Job::None }
+        if n.busy.is_some() || n.listening { return Job::None }
         n.count();
         if !n.heard && n.speech.len() >= LISTEN * BINS {
             Network::turn(&n.speech, BINS, LISTEN, heard);
             n.listening = true;
             return Job::Listen;
         }
-        if n.frames.len() < WINDOW * BINS { return Job::None }
-        Network::turn(&n.frames, BINS, WINDOW, spectrum);
-        Network::turn(&n.noise, CHANNELS, WINDOW, noise);
+        let Some(pace) = n.next_job() else { return Job::None };
+        if n.is_quiet(pace) {
+            n.forget(pace.new);
+            let mut out = Vec::with_capacity(pace.new * HOP);
+            n.joined(&vec![0.0; (pace.new + 1) * HOP], &mut out);
+            self.shape(&out);
+            return self.job(spectrum, noise, mine, wants, heard);
+        }
+        let from = HISTORY + pace.sees() - WINDOW;
+        Network::turn(&n.frames[from * BINS..], BINS, WINDOW, spectrum);
+        Network::turn(&n.noise[from * CHANNELS..], CHANNELS, WINDOW, noise);
         mine.copy_from_slice(&n.mine); wants.copy_from_slice(&n.wants);
-        n.busy = true;
+        n.busy = Some(pace);
         Job::Convert
     }
-    /// The network's drawing, `WAVE` samples, or nothing if it failed.
+    /// The network's drawing, `WAVE` samples. Without one the pitch alone is changed, so no word gets lost and the
+    /// user's own voice is not heard.
     pub fn drawn(&mut self, wave: Option<&[f32]>) {
         let Some(n) = &mut self.network else { return };
-        if !n.busy { return }
-        n.busy = false;
-        n.frames.drain(..NEW * BINS); n.noise.drain(..NEW * CHANNELS);
-        let mut out = Vec::with_capacity(NEW * HOP);
-        let silent = [0.0; WAVE];
-        n.joined(wave.filter(|w| w.len() == WAVE && w.iter().all(|v| v.is_finite())).unwrap_or(&silent), &mut out);
+        let Some(pace) = n.busy.take() else { return };
+        n.forget(pace.new);
+        let size = (pace.new + 1) * HOP;
+        let mut out = Vec::with_capacity(size);
+        match wave.filter(|w| w.len() == WAVE && w.iter().all(|v| v.is_finite())) {
+            Some(w) => n.joined(&w[(WINDOW - pace.sees() - DRAWN - 1) * HOP..][..size], &mut out),
+            None => {
+                let mut said = vec![0.0; if n.first { HOP } else { 0 }];
+                said.extend(self.dry.iter().skip(n.made.saturating_sub(self.went)).take(size + (pace.next + 2) * HOP));
+                let mut simple = Vec::new();
+                Shifter::new(&recipe(self.number, false, 0.0).shift).run(&said, &mut simple);
+                simple.resize(size, 0.0);
+                n.joined(&simple, &mut out);
+            }
+        }
         self.shape(&out);
     }
     /// Who the user is; returns what is used from now on, to be kept for the next time.
@@ -235,14 +300,26 @@ impl Voice {
             for (o, v) in out.iter_mut().zip(self.made.drain(..n)) { *o = v }
             return n;
         }
-        if !self.playing && self.made.len() >= out.len() + self.reserve { self.playing = true }
+        // The first piece waits a little, so the next ones can be a little late.
+        if !self.playing && self.made.len() >= out.len() {
+            if self.waited >= self.reserve { self.playing = true; self.waited = 0 } else { self.waited += out.len() }
+        }
         // After a hitch the talk would stay behind for good: quiet moments are cut out until it caught up.
-        let most = self.reserve + out.len() + if self.network.is_some() { (NEW * HOP) as f64 / RATE as f64 * self.rate } else { self.rate * 0.02 } as usize;
-        if self.made.len() > most + out.len() && self.made.iter().take(out.len()).all(|v| v.unsigned_abs() < 160) { self.made.drain(..out.len()); }
-        if !self.playing || self.made.len() < out.len() { self.playing = false; out.fill(0); return out.len() }
-        let n = out.len();
-        for (o, v) in out.iter_mut().zip(self.made.drain(..n)) { *o = v }
-        n
+        let piece = self.network.as_ref().map_or(self.rate * 0.02, |n| (n.pace.new * HOP) as f64 / RATE as f64 * self.rate) as usize;
+        if self.made.len() > self.reserve + piece + out.len() * 2 && self.made.iter().take(out.len()).all(|v| v.unsigned_abs() < 160) { self.made.drain(..out.len()); }
+        let n = if self.playing { out.len().min(self.made.len()) } else { 0 };
+        for (o, v) in out.iter_mut().zip(self.made.drain(..n)) {
+            self.fade = (self.fade + 1.0 / FADE).min(1.0);
+            self.tail = v as f32 * self.fade;
+            *o = self.tail as i16;
+        }
+        // The sound did not come in time: it dies away instead of cracking, and from now on more is kept ready.
+        for o in &mut out[n..] { self.tail *= 0.98; *o = self.tail as i16 }
+        if self.playing && n < out.len() {
+            self.playing = false; self.fade = 0.0; self.hitches += 1;
+            if self.network.is_some() { self.reserve = (self.reserve + (self.rate * 0.015) as usize).min((self.rate * 0.12) as usize) }
+        }
+        out.len()
     }
     /// The recording is over. After the jobs that are left, `pull` gives the end of it.
     pub fn finish(&mut self) {
@@ -253,9 +330,9 @@ impl Voice {
         self.take();
         self.ended = true;
         // Silence pushes out what is still inside.
-        let quiet = vec![0.0; if self.network.is_some() { (NEW * 2 + NEXT) * HOP + FRAME } else { 4000 }];
+        let quiet = vec![0.0; if self.network.is_some() { (Pace::CALM.new * 2 + Pace::CALM.next) * HOP + FRAME } else { 4000 }];
         match &mut self.network { Some(n) => n.x.extend_from_slice(&quiet), None => self.shape(&quiet) }
-        if self.shifter.is_some() { if let Some(n) = &mut self.network { n.x.extend_from_slice(&vec![0.0; NEW * HOP]) } }
+        if self.shifter.is_some() { if let Some(n) = &mut self.network { n.x.extend_from_slice(&vec![0.0; Pace::CALM.new * HOP]) } }
         if self.network.is_none() { self.flush() }
     }
     /// The last samples still inside the resampler.

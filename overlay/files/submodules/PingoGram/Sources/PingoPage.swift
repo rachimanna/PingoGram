@@ -165,7 +165,14 @@ public final class PingoSettingsPage: PingoPage {
             self.scroll.addSubview(heading)
         }
         self.scroll.addSubview(self.pet)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         self.reload(animated: false)
+    }
+
+    @objc private func motionChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.reload(animated: false)
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -180,6 +187,8 @@ public final class PingoSettingsPage: PingoPage {
     override func reload(animated: Bool) {
         let core = self.core, words = core.filterRules.count
         let ghosts = PingoCore.Feature.ghost.filter { core.isOn($0) }.count
+        // Otherwise it looks as if they were broken.
+        let isStill = UIAccessibility.isReduceMotionEnabled
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         var models: [[PingoRow]] = [
             [
@@ -194,8 +203,8 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Режим призрака", subtitle: "Не в сети, не прочитано, не печатаете", trailing: .link(ghosts == 0 ? "Выключен" : ghosts == PingoCore.Feature.ghost.count ? "Включён" : "Частично"), opens: true),
             ],
             [
-                PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
-                PingoRow(title: "Пинго в чате", subtitle: "Катается по строке ввода", trailing: .toggle(core.isOn(.chatPet))),
+                PingoRow(title: "Снег в чате", subtitle: isStill ? "Не падает: на iPhone включено «Уменьшение движения»" : "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
+                PingoRow(title: "Пинго в чате", subtitle: isStill ? "Стоит на месте: включено «Уменьшение движения»" : "Катается по строке ввода", trailing: .toggle(core.isOn(.chatPet))),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
                 PingoRow(title: "Уровень профиля", trailing: .link(core.level == 0 ? "Настоящий" : "\(core.level)"), opens: true),
@@ -208,7 +217,7 @@ public final class PingoSettingsPage: PingoPage {
             [
                 PingoRow(title: "Одноразовые медиа", subtitle: "Остаются у вас после просмотра", trailing: .toggle(core.isOn(.keepOneshot))),
                 PingoRow(title: "Истории без ограничений", subtitle: "Можно сохранять и снимать экран. Кроме историй для близких друзей", trailing: .toggle(core.isOn(.keepStories))),
-                PingoRow(title: "Защита контента", subtitle: "Копирование и скриншоты в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
+                PingoRow(title: "Без защиты контента", subtitle: "Скриншоты, копирование и пересылка копией там, где это запрещено. Кроме секретных чатов и платных постов", trailing: .toggle(core.isOn(.ignoreProtected))),
             ],
         ]
         if let version = PingoUpdate.found {
@@ -281,6 +290,7 @@ public final class PingoSettingsPage: PingoPage {
             return
         case (2, 0):
             self.core.set(.chatSnow, on: on)
+            NotificationCenter.default.post(name: PingoChatSnow.changed, object: nil)
         case (2, 1):
             self.core.set(.chatPet, on: on)
             NotificationCenter.default.post(name: PingoChatPet.changed, object: nil)

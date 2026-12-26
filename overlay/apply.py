@@ -26,6 +26,8 @@ BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
 CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
 CALL_AUDIO = "submodules/TgVoipWebrtc/tgcalls/tgcalls/platform/darwin/iOS/tgcalls_audio_device_ios.mm"
 CALL_MENU = "submodules/TelegramCallsUI/Sources/VideoChatScreenMoreMenu.swift"
+CALL_SCREEN = "submodules/TelegramUI/Components/Calls/CallScreen/"
+RECORDING = "submodules/TelegramUI/Sources/Chat/ChatControllerMediaRecording.swift"
 RECORDER = "submodules/TelegramUI/Sources/ManagedAudioRecorder.swift"
 ROUND = "submodules/TelegramUI/Components/VideoMessageCameraScreen/"
 INPUT = "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/"
@@ -433,7 +435,7 @@ EDITS = [
     (STATUS + "BUILD", "    deps = [\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", "    deps = [\n        \"//submodules/PingoGram\",\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "import AccountContext\n", "import AccountContext\nimport PingoGram\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n",
-     "    if let pingoMelted = PingoCore.shared?.deletionTime(peer: message.id.peerId.toInt64(), space: message.id.namespace, id: message.id.id) {\n        // The invisible first character tells the time label to put the penguin before it.\n        return \"\\u{2063}растаяло в \\(stringForMessageTimestamp(timestamp: Int32(pingoMelted), dateTimeFormat: dateTimeFormat))\"\n    }\n\n    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n", 1),
+     "    if let pingoMelted = PingoCore.shared?.deletionTime(account: context.account.id.int64, peer: message.id.peerId.toInt64(), space: message.id.namespace, id: message.id.id) {\n        // The invisible first character tells the time label to put the penguin before it.\n        return \"\\u{2063}растаяло в \\(stringForMessageTimestamp(timestamp: Int32(pingoMelted), dateTimeFormat: dateTimeFormat))\"\n    }\n\n    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n", 1),
 
     # --- The first screen: nature photos instead of Telegram's tour
     (SPLASH, "import RMIntro\n",
@@ -729,13 +731,30 @@ EDITS = [
     if deleteMedia {
         for id in ids {
 """, """    PingoKeptMedia.release(ids, transaction: transaction, mediaBox: mediaBox)
+    pingoForget(ids, mediaBox: mediaBox)
     var resourceIds: [MediaResourceId] = []
     if deleteMedia {
         for id in ids {
 """, 1),
+    (CORE + "TelegramEngine/Messages/DeleteMessages.swift", "    transaction.clearHistory(peerId, threadId: threadId, minTimestamp: nil, maxTimestamp: nil, namespaces: namespaces, forEachMedia: { _ in\n    })\n", "    pingoForgetCleared(peerId: peerId, transaction: transaction, mediaBox: mediaBox) { forEachMedia in\n        transaction.clearHistory(peerId, threadId: threadId, minTimestamp: nil, maxTimestamp: nil, namespaces: namespaces, forEachMedia: forEachMedia)\n    }\n", 1),
+    (CORE + "TelegramEngine/Messages/DeleteMessages.swift", "    transaction.clearHistory(peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: namespaces, forEachMedia: { _ in\n    })\n", "    pingoForgetCleared(peerId: peerId, transaction: transaction, mediaBox: mediaBox) { forEachMedia in\n        transaction.clearHistory(peerId, threadId: threadId, minTimestamp: minTimestamp, maxTimestamp: maxTimestamp, namespaces: namespaces, forEachMedia: forEachMedia)\n    }\n", 1),
     (APP, "        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", "        pingoRestoreAccounts(accountManager: accountManager)\n        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", 1),
 
     # --- One-time media: see PingoStoreHook
+    # Kept by an earlier build it is not among the photos and videos the viewer pages through, so it opens alone.
+    ("submodules/GalleryData/Sources/GalleryData.swift", """    var stream = false
+    var autoplayingVideo = false
+    var landscape = false
+    var timecode: Double? = nil
+""", """    if message.id.namespace == Namespaces.Message.Cloud && !message.tags.contains(.photoOrVideo) && !message.containsSecretMedia && message.media.contains(where: { $0 is TelegramMediaImage || (($0 as? TelegramMediaFile).flatMap { $0.isVideo && !$0.isAnimated && !$0.isInstantVideo } ?? false) }) {
+        standalone = true
+    }
+
+    var stream = false
+    var autoplayingVideo = false
+    var landscape = false
+    var timecode: Double? = nil
+""", 1),
     (POSTBOX, "    private let tempDir: TempBoxDirectory?\n    \n    private let ipc", "    private let tempDir: TempBoxDirectory?\n    fileprivate var pingoMediaBox: MediaBox?\n    \n    private let ipc", 1),
     (POSTBOX, "        let isInTransaction = self.isInTransaction\n        \n        self.impl = ", "        let isInTransaction = self.isInTransaction\n        let pingoMediaBox = self.mediaBox\n        \n        self.impl = ", 1),
     (POSTBOX, "                isInTransaction: isInTransaction\n            )\n            return impl\n", "                isInTransaction: isInTransaction\n            )\n            impl.pingoMediaBox = pingoMediaBox\n            return impl\n", 1),
@@ -760,6 +779,8 @@ EDITS = [
 
     # --- Ghost mode: what the server is not told. A request that leaves a trace is left out where it is made, and
     # what waits for its answer goes on as if it had come.
+    (CORE + "SecretChats/SetSecretChatMessageAutoremoveTimeoutInteractively.swift", "func _internal_addSecretChatMessageScreenshot(account: Account, peerId: PeerId) -> Signal<Void, NoError> {\n", "func _internal_addSecretChatMessageScreenshot(account: Account, peerId: PeerId) -> Signal<Void, NoError> {\n    if PingoGhost.hides(.screenshots) {\n        return .complete()\n    }\n", 1),
+    ("submodules/GalleryUI/Sources/SecretMediaPreviewController.swift", "                    if strongSelf.messageId.peerId.namespace == Namespaces.Peer.CloudUser {\n                        let _ = enqueueMessages(", "                    if PingoGhost.hides(.screenshots) {\n                        // Others are not told.\n                    } else if strongSelf.messageId.peerId.namespace == Namespaces.Peer.CloudUser {\n                        let _ = enqueueMessages(", 1),
     (CORE + "State/ManagedAccountPresence.swift", "            let timer = SignalKitTimer(timeout: 30.0,", "            let isGhost = PingoGhost.hides(.online)\n            let timer = SignalKitTimer(timeout: isGhost ? 10.0 : 30.0,", 1),
     (CORE + "State/ManagedAccountPresence.swift", "updateStatus(offline: .boolFalse)", "updateStatus(offline: isGhost ? .boolTrue : .boolFalse)", 1),
     (CORE + "State/ManagedLocalInputActivities.swift", "            if peerId == accountPeerId {\n                return .complete()\n", "            if peerId == accountPeerId || PingoGhost.hides(activity) {\n                return .complete()\n", 1),
@@ -774,8 +795,8 @@ EDITS = [
     (CORE + "State/Core/SyncCoreReadStateExecutors.swift", "        case let .discussion(inputPeer)?:\n            sent =", "        case .some where PingoGhost.hides(.read):\n            sent = .single(Void())\n        case let .discussion(inputPeer)?:\n            sent =", 1),
     (CORE + "TelegramEngine/Messages/MarkAllChatsAsRead.swift", "        guard let result = result else {\n", "        guard !PingoGhost.hides(.read), let result = result else {\n", 1),
 
-    # --- Protected chats: screenshots, copying and saving. Forwarding asks for the real flag, because the server
-    # refuses to forward from there whatever the app shows.
+    # --- Protected chats: screenshots, copying and saving. The server refuses to forward from there, so such a forward
+    # is sent as a new message with the same text and files, uploaded again; see PingoCopies.
     (CORE + "Utils/MessageUtils.swift", "    func isCopyProtected() -> Bool {\n", """    func isCopyProtected() -> Bool {
         return self.isForwardProtected() && !PingoRestrictions.allowsProtected(self.id.peerId)
     }
@@ -795,39 +816,24 @@ EDITS = [
     ("submodules/TelegramUI/Sources/StoreDownloadedMedia.swift", "cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {", "cachedUserData.pingoIsCopyProtected {", 1),
     ("submodules/TelegramUI/Sources/StoreDownloadedMedia.swift", "if channel.flags.contains(.copyProtectionEnabled) {", "if channel.isCopyProtectionEnabled {", 1),
     ("submodules/GalleryUI/Sources/GalleryController.swift", "return (message, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled))", "return (message, cachedUserData.pingoIsCopyProtected)", 1),
-    (ACTIONS, "if !isForwardingDisabled && !isCopyProtected && !replacementMessage.containsSecretMedia", "if !isForwardingDisabled && !replacementMessage.isForwardProtected() && !replacementMessage.containsSecretMedia", 1),
-    (ACTIONS, "                if message.isCopyProtected() || message.containsSecretMedia {\n                    isCopyProtected = true\n", "                if message.isForwardProtected() || message.containsSecretMedia {\n                    isCopyProtected = true\n", 1),
-    (ACTIONS, "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected {\n", "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected && !data.messageActions.isCopyProtected && !message.isForwardProtected() {\n", 1),
-    (ACTIONS, "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.isCopyProtected() {", "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.isForwardProtected() {", 1),
-    (ACTIONS, "if !isAction && !message.isCopyProtected() && !isShareProtected {", "if !isAction && !message.isForwardProtected() && !isShareProtected {", 1),
-    (ACTIONS, "!message.id.peerId.isReplies && !message.isCopyProtected() && !isShareProtected {", "!message.id.peerId.isReplies && !message.isForwardProtected() && !isShareProtected {", 1),
+    (ACTIONS, "if !isForwardingDisabled && !isCopyProtected && !replacementMessage.containsSecretMedia", "if !isForwardingDisabled && replacementMessage.pingoCanForward && !replacementMessage.containsSecretMedia", 1),
+    (ACTIONS, "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected {\n", "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected && message.pingoCanForward {\n", 1),
+    (ACTIONS, "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.isCopyProtected() {", "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && message.pingoCanForward {", 1),
+    (ACTIONS, "if !isAction && !message.isCopyProtected() && !isShareProtected {", "if !isAction && message.pingoCanForward && !isShareProtected {", 1),
+    (ACTIONS, "!message.id.peerId.isReplies && !message.isCopyProtected() && !isShareProtected {", "!message.id.peerId.isReplies && message.pingoCanForward && !isShareProtected {", 1),
     ("submodules/TelegramUI/Sources/Chat/ChatMessageActionOptions.swift", "            if message.isCopyProtected() {\n                canReplyInAnotherChat = false\n", "            if message.isForwardProtected() {\n                canReplyInAnotherChat = false\n", 1),
-    ("submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift", "if message.isCopyProtected() { return true }", "if message.isForwardProtected() { return true }", 1),
-    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "item.message.isCopyProtected() || item.message.containsSecretMedia) {", "item.message.isForwardProtected() || item.message.containsSecretMedia) {", 1),
-    (ITEMS + "ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift", "item.message.isCopyProtected() {", "item.message.isForwardProtected() {", 1),
-    (ITEMS + "ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift", "item.message.isCopyProtected() {", "item.message.isForwardProtected() {", 1),
-    (ITEMS + "ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift", "item.message.isCopyProtected() || item.message.containsSecretMedia {", "item.message.isForwardProtected() || item.message.containsSecretMedia {", 1),
-    (CHAT_SEARCH, "!message._asMessage().isCopyProtected()", "!message._asMessage().isForwardProtected()", 1),
-    (CHAT_SEARCH, "peer.isCopyProtectionEnabled {", "peer.isForwardProtectionEnabled {", 1),
-    (OLD + "PeerInfoScreen.swift", "message.isCopyProtected() || isCopyProtected", "message.isForwardProtected() || isCopyProtected", 2),
-    (NEW + "Actions/ProfileMessageActions.swift", "rawMessage.isCopyProtected()", "rawMessage.isForwardProtected()", 1),
-    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", """public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
-""", """public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
-    return peerInfoIsProtected(data: data, sharedMediaFromForumTopic: sharedMediaFromForumTopic, forForwarding: false)
-}
-
-/// The real protection, whatever PingoGram allows on this device: the server refuses to forward from such a chat.
-public func peerInfoIsForwardProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
-    return peerInfoIsProtected(data: data, sharedMediaFromForumTopic: sharedMediaFromForumTopic, forForwarding: true)
-}
-
-private func peerInfoIsProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?, forForwarding: Bool) -> Bool {
-""", 1),
-    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "        return data.sharedMediaPeer?.isCopyProtectionEnabled ?? false\n", "        return (forForwarding ? data.sharedMediaPeer?._asPeer().isForwardProtectionEnabled : data.sharedMediaPeer?.isCopyProtectionEnabled) ?? false\n", 1),
-    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "    if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {\n", "    if let cachedUserData = data.cachedData as? CachedUserData, forForwarding ? (cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)) : cachedUserData.pingoIsCopyProtected {\n", 1),
-    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "    } else if let peer = data.peer, peer.isCopyProtectionEnabled {\n", "    } else if let peer = data.peer, forForwarding ? peer._asPeer().isForwardProtectionEnabled : peer.isCopyProtectionEnabled {\n", 1),
-    (OLD + "PeerInfoScreen.swift", "isCopyProtected = peerInfoIsCopyProtected(", "isCopyProtected = peerInfoIsForwardProtected(", 2),
-    (NEW + "Actions/ProfileMessageActions.swift", "isScreenCopyProtected = peerInfoIsCopyProtected(", "isScreenCopyProtected = peerInfoIsForwardProtected(", 1),
+    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {", "cachedUserData.pingoIsCopyProtected {", 1),
+    ("submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift", "if message.isCopyProtected() { return true }", "if !message.pingoCanForward { return true }", 1),
+    (CORE + "TelegramEngine/Data/PeersData.swift", "return cachedPeerData.flags.contains(.copyProtectionEnabled)", "return cachedPeerData.flags.contains(.copyProtectionEnabled) && cachedPeerData.pingoIsCopyProtected", 1),
+    (CORE + "TelegramEngine/Data/PeersData.swift", "return group.flags.contains(.copyProtectionEnabled)", "return group.isCopyProtectionEnabled", 1),
+    (CORE + "TelegramEngine/Data/PeersData.swift", "return channel.flags.contains(.copyProtectionEnabled)", "return channel.isCopyProtectionEnabled", 1),
+    (CORE + "TelegramEngine/Data/PeersData.swift", "return cachedData.flags.contains(.myCopyProtectionEnabled)", "return cachedData.flags.contains(.myCopyProtectionEnabled) && cachedData.pingoIsCopyProtected", 1),
+    (CORE + "PendingMessages/EnqueueMessage.swift", "                if let sourceMessage = forwardedMessageToBeReuploaded(transaction: transaction, id: sourceId) {\n", "                let pingoCopied = pingoMessageToCopy(transaction: transaction, id: sourceId)\n                if let sourceMessage = pingoCopied ?? forwardedMessageToBeReuploaded(transaction: transaction, id: sourceId) {\n", 1),
+    (CORE + "PendingMessages/EnqueueMessage.swift", "                            mediaReference = .standalone(media: media)\n                        }\n                    }\n                    var text = sourceMessage.text\n", "                            mediaReference = .standalone(media: media)\n                        }\n                    } else if pingoCopied != nil {\n                        mediaReference = pingoCopy(of: sourceMessage)?.first\n                    }\n                    var text = sourceMessage.text\n", 1),
+    (CORE + "PendingMessages/EnqueueMessage.swift", "                    updatedMessages.append((transformedMedia, .message(text: text, attributes: forwardCopyRequestedAttributes(sourceAttributes: sourceMessage.attributes, ", "                    updatedMessages.append((transformedMedia || pingoCopied != nil, .message(text: text, attributes: forwardCopyRequestedAttributes(sourceAttributes: pingoCopied == nil ? sourceMessage.attributes : pingoCopiedAttributes(sourceMessage), ", 1),
+    (CORE + "PendingMessages/PendingMessageUploadedContent.swift", "        if let resource = file.resource as? CloudDocumentMediaResource {\n            if peerId.namespace == Namespaces.Peer.SecretChat {\n", "        if let resource = file.resource as? CloudDocumentMediaResource, !pingoIsCopy(file) || peerId.namespace == Namespaces.Peer.SecretChat {\n            if peerId.namespace == Namespaces.Peer.SecretChat {\n", 1),
+    (CORE + "PendingMessages/PendingMessageUploadedContent.swift", "    if image.video != nil {\n        predownloadedResource = .single(.none)\n", "    if image.video != nil || largestRepresentation.resource is CloudPhotoSizeMediaResource {\n        predownloadedResource = .single(.none)\n", 1),
+    (CORE + "State/ApplyUpdateMessage.swift", "    if fromResource is CloudFileMediaResource || ", "    if fromResource is CloudPhotoSizeMediaResource || fromResource is CloudDocumentSizeMediaResource || fromResource is CloudFileMediaResource || ", 1),
 
     # --- The badge behind the camera cutout
     (APP, "            presentationDataPromise.set(sharedContext.presentationData)\n",
@@ -934,7 +940,7 @@ public class ChatMessageBackground: ASDisplayNode {
 """, 1),
     # An album's time label speaks for the photos that are still there.
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "                let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(message), dateTimeFormat",
-     "                let pingoDated = item.content.first(where: { PingoCore.shared?.deletionTime(peer: $0.0.id.peerId.toInt64(), space: $0.0.id.namespace, id: $0.0.id.id) == nil })?.0 ?? message\n                let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(pingoDated), dateTimeFormat", 1),
+     "                let pingoDated = item.content.first(where: { PingoCore.shared?.deletionTime(account: item.context.account.id.int64, peer: $0.0.id.peerId.toInt64(), space: $0.0.id.namespace, id: $0.0.id.id) == nil })?.0 ?? message\n                let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(pingoDated), dateTimeFormat", 1),
     (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "import ChatMessageBackground\n",
      "import ChatMessageBackground\nimport PingoGram\n", 1),
     (ITEMS + "ChatMessageMediaBubbleContentNode/Sources/ChatMessageMediaBubbleContentNode.swift", "    private let interactiveImageNode: ChatMessageInteractiveMediaNode\n", "    public let interactiveImageNode: ChatMessageInteractiveMediaNode\n", 1),
@@ -945,7 +951,7 @@ public class ChatMessageBackground: ASDisplayNode {
       for name in ("ChatMessageStickerItemNode", "ChatMessageAnimatedStickerItemNode", "ChatMessageInteractiveInstantVideoNode")],
     *[(ITEMS + name + "/Sources/" + name + ".swift", "                    dateAndStatusApply(animation)\n                    if case .customChatContents", """                    dateAndStatusApply(animation)
                     let pingoId = item.message.id
-""" + ("                    let pingoFrame = animationNodeFrame\n" if frame == "pingoFrame" else "") + """                    PingoSnowCapView.show([PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .sticker(picture: { [weak strongSelf] in
+""" + ("                    let pingoFrame = animationNodeFrame\n" if frame == "pingoFrame" else "") + """                    PingoSnowCapView.show([PingoSnow(account: item.context.account.id.int64, peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .sticker(picture: { [weak strongSelf] in
                         guard let strongSelf else {
                             return nil
                         }
@@ -963,7 +969,7 @@ public class ChatMessageBackground: ASDisplayNode {
     (ITEMS + "ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift", "                    dateAndStatusApply(animation)\n                    switch layoutData {\n", """                    dateAndStatusApply(animation)
                     let pingoId = item.message.id
                     let pingoIsBare = statusDisplayType == .free || item.bubbleStyle.isBubbleless
-                    PingoSnowCapView.show(pingoIsBare ? [PingoSnow(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .circle, frame: displayVideoFrame, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 } : [], on: strongSelf.view)
+                    PingoSnowCapView.show(pingoIsBare ? [PingoSnow(account: item.context.account.id.int64, peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id, place: .circle, frame: displayVideoFrame, isDark: item.presentationData.theme.theme.overallDarkAppearance)].compactMap { $0 } : [], on: strongSelf.view)
                     switch layoutData {
 """, 1),
     (STATUS + "Sources/ChatMessageDateAndStatusNode.swift", "import AccountContext\n",
@@ -983,10 +989,18 @@ public class ChatMessageBackground: ASDisplayNode {
     (CHAT, "    private var isInFocus: Bool = false\n    func inFocusUpdated(isInFocus: Bool) {\n        self.isInFocus = isInFocus\n",
      """    private var pingoSnow: PingoChatSnow?
     private var pingoSnowArea: (area: CGRect, height: CGFloat)?
+    private var pingoSnowWatch: PingoChatSnow.Watch?
 
     /// `area` is where the messages are; `height` is how tall it is without a keyboard.
     private func updatePingoSnow(area: CGRect, height: CGFloat, transition: ContainedViewLayoutTransition) {
         self.pingoSnowArea = (area, height)
+        if self.pingoSnowWatch == nil {
+            self.pingoSnowWatch = PingoChatSnow.Watch { [weak self] in
+                if let self, let (area, height) = self.pingoSnowArea {
+                    self.updatePingoSnow(area: area, height: height, transition: .immediate)
+                }
+            }
+        }
         guard PingoChatSnow.isOn, self.ownsBackgroundNode, self.containerNode == nil, area.width > 0.0, area.height > 0.0, let parent = self.historyNodeContainer.view.superview else {
             self.pingoSnow?.removeFromSuperview()
             self.pingoSnow = nil
@@ -1100,19 +1114,55 @@ void pingoSetVoiceFilter(void (* _Nullable filter)(int16_t * _Nullable samples, 
 """, 1),
     ("submodules/TelegramUI/BUILD", "        \"//submodules/TelegramVoip:TelegramVoip\",\n", "        \"//submodules/TelegramVoip:TelegramVoip\",\n        \"//submodules/TgVoipWebrtc:TgVoipWebrtc\",\n", 1),
     (APP, "import TelegramVoip\n", "import TelegramVoip\nimport TgVoipWebrtc\n", 1),
-    (APP, "Application Support/PingoGram-settings\")\n", "Application Support/PingoGram-settings\")\n        pingoSetVoiceFilter(PingoVoiceCall.filter)\n        PingoVoiceCall.refresh()\n", 1),
+    (APP, "Application Support/PingoGram-settings\")\n", "Application Support/PingoGram-settings\")\n        pingoSetVoiceFilter(PingoVoiceCall.filter)\n        PingoVoiceCall.start()\n", 1),
 
     # Voice messages. The timer and the level follow the microphone, as the changed voice comes a little later.
     (RECORDER, "import FFMpegBinding\n", "import FFMpegBinding\nimport PingoGram\n", 1),
-    (RECORDER, "    private var audioBuffer = Data()\n", "    private var audioBuffer = Data()\n    private var pingoVoice: PingoVoiceRecorder?\n    private var pingoCount = 0\n    private var pingoBase: Double?\n", 1),
-    (RECORDER, "        if self.audioSessionDisposable == nil {\n            let queue = self.queue\n", "        if self.audioSessionDisposable == nil {\n            self.pingoVoice = PingoVoiceRecorder(rate: 48000.0)\n            self.pingoCount = 0\n            self.pingoBase = nil\n            let queue = self.queue\n", 1),
+    (RECORDER, "    private var audioBuffer = Data()\n", "    private var audioBuffer = Data()\n    private var pingoVoice: PingoVoiceRecorder?\n    private var pingoCount = 0\n    private var pingoBase: Double?\n    private var pingoIsOver = false\n", 1),
+    (RECORDER, "        if self.audioSessionDisposable == nil {\n            let queue = self.queue\n", "        if self.audioSessionDisposable == nil {\n            self.pingoVoice = PingoVoiceRecorder(rate: 48000.0)\n            self.pingoIsOver = false\n            self.pingoCount = 0\n            self.pingoBase = nil\n            let queue = self.queue\n", 1),
     (RECORDER, "        let state = self.oggWriter.pause()\n", """        if let pingoVoice = self.pingoVoice {
             self.pingoVoice = nil
+            // What the microphone still sends after this is not written: it would be the user's own voice.
+            self.pingoIsOver = true
+            if let audioUnit = self.audioUnit.with({ $0 }) {
+                AudioOutputUnitStop(audioUnit)
+            }
             if self.pingoCount != 0 {
                 self.pingoWrite(pingoVoice.finish())
+                // The last milliseconds do not fill a packet.
+                if !self.audioBuffer.isEmpty {
+                    var rest = self.audioBuffer
+                    self.audioBuffer = Data()
+                    rest.count = rest.count / 2 * 2
+                    let count = rest.count
+                    rest.withUnsafeMutableBytes { bytes in
+                        let _ = self.oggWriter.writeFrame(bytes.baseAddress?.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(count))
+                    }
+                }
             }
         }
         let state = self.oggWriter.pause()
+""", 1),
+    (RECORDER, "        if !self.processSamples {\n            return\n        }\n", "        if !self.processSamples || self.pingoIsOver {\n            return\n        }\n", 1),
+    # A recording that was thrown away needs no other voice.
+    (RECORDER, "        removeAudioUnitHolder(self.id)\n        \n        self.stop()\n", "        removeAudioUnitHolder(self.id)\n        \n        if self.pingoVoice != nil {\n            self.pingoVoice = nil\n            self.pingoIsOver = true\n        }\n        self.stop()\n", 1),
+    # Without data nothing happened at all: the recording stayed on the screen and its button did nothing.
+    (RECORDING, "                        next: { [weak self] data in\n                            if let strongSelf = self, let data = data {\n                                if data.duration < 0.5 {\n", "                        next: { [weak self] data in\n                            if data == nil {\n                                self?.pingoRecordingFailed()\n                            }\n                            if let strongSelf = self, let data = data {\n                                if data.duration < 0.5 {\n", 1),
+    (RECORDING, "startStrict(next: { [weak self] data in\n                    if let strongSelf = self, let data = data {\n                        if data.duration < 0.5 {\n", "startStrict(next: { [weak self] data in\n                    if data == nil {\n                        self?.pingoRecordingFailed()\n                    }\n                    if let strongSelf = self, let data = data {\n                        if data.duration < 0.5 {\n", 1),
+    (RECORDING, "    func dismissMediaRecorder(_ action: ChatFinishMediaRecordingAction) {\n", """    private func pingoRecordingFailed() {
+        self.recorderFeedback?.error()
+        self.recorderFeedback = nil
+        self.audioRecorder.set(.single(nil))
+        self.recorderDataDisposable.set(nil)
+        self.updateChatPresentationInterfaceState(animated: true, interactive: true, {
+            $0.updatedInputTextPanelState { panelState in
+                return panelState.withUpdatedMediaRecordingState(nil)
+            }
+        })
+        self.present(textAlertController(context: self.context, updatedPresentationData: self.updatedPresentationData, title: "Голосовое не записалось", text: "Запишите его ещё раз. Если не поможет, закройте приложение и откройте снова.", actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+    }
+    
+    func dismissMediaRecorder(_ action: ChatFinishMediaRecordingAction) {
 """, 1),
     (RECORDER, "        let millisecondsPerPacket = 60\n", """        if let pingoVoice = self.pingoVoice, let data = buffer.mData {
             let samples = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Int16.self), count: Int(buffer.mDataByteSize) / 2)
@@ -1174,6 +1224,49 @@ void pingoSetVoiceFilter(void (* _Nullable filter)(int16_t * _Nullable samples, 
                                 controller.node.restoreRecordedSegments()
                             }
                         }
+""", 1),
+
+    # The voice button of an ordinary call, beside the one that adds people.
+    (CALL_SCREEN + "BUILD", "        \"//submodules/AppBundle\",\n", "        \"//submodules/AppBundle\",\n        \"//submodules/PingoGram\",\n", 1),
+    (CALL_SCREEN + "Sources/Components/ConferenceButtonView.swift", "    var pressAction: (() -> Void)?\n", "    var pressAction: (() -> Void)?\n    /// Instead of the picture for adding people.\n    var pingoIcon: UIImage?\n", 1),
+    (CALL_SCREEN + "Sources/Components/ConferenceButtonView.swift", "            self.iconView.image = UIImage(bundleImageName: \"Call/CallNavigationAddPerson\")?", "            self.iconView.image = (self.pingoIcon ?? UIImage(bundleImageName: \"Call/CallNavigationAddPerson\"))?", 1),
+    (CALL_SCREEN + "Sources/PrivateCallScreen.swift", "import SwiftSignalKit\n", "import SwiftSignalKit\nimport PingoGram\n", 1),
+    (CALL_SCREEN + "Sources/PrivateCallScreen.swift", "    private var conferenceButtonView: ConferenceButtonView?\n", "    private var conferenceButtonView: ConferenceButtonView?\n    private var pingoVoiceButton: ConferenceButtonView?\n", 1),
+    (CALL_SCREEN + "Sources/PrivateCallScreen.swift", "        if isConferencePossible {\n            let conferenceButtonView: ConferenceButtonView\n", """        if case .active = params.state.lifecycleState {
+            let voiceButton: ConferenceButtonView
+            var voiceButtonTransition = transition
+            if let current = self.pingoVoiceButton {
+                voiceButton = current
+            } else {
+                voiceButtonTransition = voiceButtonTransition.withAnimation(.none)
+                voiceButton = ConferenceButtonView()
+                voiceButton.pingoIcon = UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18.0, weight: .medium))
+                voiceButton.alpha = 0.0
+                voiceButton.menu = PingoVoice.menu()
+                voiceButton.showsMenuAsPrimaryAction = true
+                voiceButton.isAccessibilityElement = true
+                voiceButton.accessibilityLabel = "Голос"
+                self.pingoVoiceButton = voiceButton
+                self.addSubview(voiceButton)
+            }
+            let voiceButtonSize = CGSize(width: conferenceButtonDiameter, height: conferenceButtonDiameter)
+            voiceButton.update(size: voiceButtonSize, transition: voiceButtonTransition)
+            // On a Mac the back button can be in this row too.
+            let isRowTaken = windowControlsInset > 0.0
+            var voiceButtonX = params.size.width - params.insets.right - 10.0 - voiceButtonSize.width
+            if isConferencePossible && !isRowTaken {
+                voiceButtonX -= conferenceButtonDiameter + 12.0
+            }
+            let voiceButtonY = currentAreControlsHidden ? -voiceButtonSize.height - 3.0 : params.insets.top + (isRowTaken ? 91.0 : 3.0)
+            voiceButtonTransition.setFrame(view: voiceButton, frame: CGRect(origin: CGPoint(x: voiceButtonX, y: voiceButtonY), size: voiceButtonSize))
+            genericAlphaTransition.setAlpha(view: voiceButton, alpha: (currentAreControlsHidden || self.isAnimatedOutToGroupCall) ? 0.0 : 1.0)
+        } else if let voiceButton = self.pingoVoiceButton {
+            self.pingoVoiceButton = nil
+            voiceButton.removeFromSuperview()
+        }
+        
+        if isConferencePossible {
+            let conferenceButtonView: ConferenceButtonView
 """, 1),
 
     # The three dots of a voice chat.
