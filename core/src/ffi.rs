@@ -1,5 +1,5 @@
 //! C interface. Every call is safe from any thread, tolerates null handles and never unwinds into Swift.
-use crate::{deleted::{self, Key}, pet::{Pet, PetView}, store::{self, Loaded}, tabs::Tab, State};
+use crate::{deleted::{self, Key}, mark, pet::{Pet, PetView}, store::{self, Loaded}, tabs::Tab, State};
 use std::{ffi::{c_char, CStr}, panic::{catch_unwind, AssertUnwindSafe}, path::PathBuf, ptr, slice, sync::Mutex};
 
 pub struct Pingo { path: PathBuf, state: Mutex<State>, writing: Mutex<()> }
@@ -149,6 +149,18 @@ pub unsafe extern "C" fn pingo_tab_hidden(h: *const Pingo, tab: u32) -> bool {
 #[no_mangle]
 pub unsafe extern "C" fn pingo_tab_set_hidden(h: *const Pingo, tab: u32, hidden: bool) {
     unsafe { with(h, (), |s| if let Some(t) = Tab::from_raw(tab) { s.tabs.set(t, hidden) }) }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pingo_mark_has(p: *const u8, len: usize) -> bool { unsafe { text(p, len) }.is_some_and(mark::has) }
+#[no_mangle]
+pub unsafe extern "C" fn pingo_mark_strip(p: *const u8, len: usize, out: *mut u8, cap: usize) -> usize {
+    unsafe { text(p, len) }.map_or(0, |t| unsafe { give(&mark::strip(t), out, cap) })
+}
+/// 0 when the text must stay as it is.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_mark_add(p: *const u8, len: usize, limit: usize, out: *mut u8, cap: usize) -> usize {
+    unsafe { text(p, len) }.and_then(|t| mark::add(t, limit)).map_or(0, |t| unsafe { give(&t, out, cap) })
 }
 
 // The penguin belongs to the main thread and has no lock.

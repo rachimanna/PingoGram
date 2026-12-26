@@ -11,6 +11,7 @@ swift_library(
         "//submodules/Display",
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/AccountContext",
+        "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
         "//submodules/AppBundle",
     ],

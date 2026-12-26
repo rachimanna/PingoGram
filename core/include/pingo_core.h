@@ -42,6 +42,9 @@ void pingo_lock_unlock(const Pingo *h);
 void pingo_lock_relock(const Pingo *h);
 bool pingo_tab_hidden(const Pingo *h, uint32_t tab);
 void pingo_tab_set_hidden(const Pingo *h, uint32_t tab, bool hidden);
+bool pingo_mark_has(const uint8_t *text, size_t len);
+size_t pingo_mark_strip(const uint8_t *text, size_t len, uint8_t *out, size_t cap);
+size_t pingo_mark_add(const uint8_t *text, size_t len, size_t limit, uint8_t *out, size_t cap);
 
 PingoPet *pingo_pet_new(float w, float h, const float *ledges, size_t count, uint32_t seed);
 void pingo_pet_free(PingoPet *p);

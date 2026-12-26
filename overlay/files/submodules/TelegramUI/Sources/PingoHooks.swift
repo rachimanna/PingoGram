@@ -60,3 +60,28 @@ func pingoHoldsChat(_ params: NavigateToChatControllerParams) -> Bool {
     }
     return true
 }
+
+/// Keeps the invisible mark at the end of the user's own "О себе": other PingoGram users see the badge by it.
+func pingoKeepMark(context: AccountContext) -> Disposable {
+    let peerId = context.account.peerId
+    // Texts already sent in this session. If Telegram ever refuses the mark, it is not sent over and over.
+    var sent = Set<String>()
+    // First the real text from the server: writing over one that is merely not loaded yet would erase it.
+    return (context.engine.peers.fetchAndUpdateCachedPeerData(peerId: peerId)
+    |> filter { $0 }
+    |> take(1)
+    |> mapToSignal { _ in
+        return context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.AboutText(id: peerId))
+    }
+    |> deliverOnMainQueue).start(next: { about in
+        guard case let .known(value) = about else {
+            return
+        }
+        let text = value ?? ""
+        let marked = PingoMark.adding(to: text, limit: Int(context.userLimits.maxAboutLength))
+        guard marked != text, sent.insert(text).inserted else {
+            return
+        }
+        let _ = context.engine.accountData.updateAbout(about: marked).startStandalone()
+    })
+}

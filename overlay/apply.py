@@ -13,6 +13,9 @@ APP = "submodules/TelegramUI/Sources/AppDelegate.swift"
 BUILD = "Telegram/BUILD"
 AUTH = "submodules/LocalAuth/Sources/LocalAuth.swift"
 PROFILE = "submodules/TelegramUI/Components/PeerInfo/"
+OLD = PROFILE + "PeerInfoScreen/Sources/"
+NEW = PROFILE + "ProfileScreen/Sources/"
+CONTEXT = "submodules/TelegramUI/Sources/ApplicationContext.swift"
 ROOT_TABS = "submodules/TelegramUI/Sources/TelegramRootController.swift"
 CHAT_MENU = "submodules/ChatListUI/Sources/ChatContextMenus.swift"
 HISTORY = "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift"
@@ -86,20 +89,128 @@ EDITS = [
     (APP, "        guard let appGroupUrl = maybeAppGroupUrl else {", "        PingoCore.start(directory: NSHomeDirectory() + \"/Library/Application Support/PingoGram-settings\")\n\n        guard let appGroupUrl = maybeAppGroupUrl else {", 1),
 
     # --- The PingoGram page in Settings, both the old and the new version of Settings
-    (PROFILE + "PeerInfoScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n", 1),
+    (PROFILE + "PeerInfoScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n        \"//submodules/PingoGram\",\n", 1),
     (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreen.swift", "    case passwordSetup\n    case dataAndStorage\n", "    case passwordSetup\n    case pingo\n    case dataAndStorage\n", 1),
     (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift", "import UndoUI\n", "import UndoUI\nimport PingoGramUI\n", 1),
     (PROFILE + "PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift", "        case .dataAndStorage:\n", "        case .pingo:\n            push(pingoSettingsController(context: self.context))\n        case .dataAndStorage:\n", 1),
     (PROFILE + "PeerInfoScreen/Sources/PeerInfoSettingsItems.swift", "import PeerInfoData\n", "import PeerInfoData\nimport PingoGramUI\n", 1),
     (PROFILE + "PeerInfoScreen/Sources/PeerInfoSettingsItems.swift", "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning",
      "    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 1000, text: \"PingoGram\", icon: pingoSettingsIcon, action: {\n        interaction.openSettings(.pingo)\n    }))\n    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning", 1),
-    (PROFILE + "ProfileScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n", 1),
+    (PROFILE + "ProfileScreen/BUILD", "        \"//submodules/SettingsUI\",\n", "        \"//submodules/SettingsUI\",\n        \"//submodules/PingoGramUI\",\n        \"//submodules/PingoGram\",\n", 1),
     (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "import SettingsModel\n", "import SettingsModel\nimport PingoGramUI\n", 1),
     (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "    case passwordSetup\n    case dataAndStorage\n", "    case passwordSetup\n    case pingo\n    case dataAndStorage\n", 1),
     (PROFILE + "ProfileScreen/Sources/Settings/SettingsActions.swift", "        case .dataAndStorage:\n", "        case .pingo:\n            self.trimPush(pingoSettingsController(context: context))\n        case .dataAndStorage:\n", 1),
     (PROFILE + "ProfileScreen/Sources/Settings/SettingsRowViews.swift", "import DeviceAccess\n", "import DeviceAccess\nimport PingoGramUI\n", 1),
     (PROFILE + "ProfileScreen/Sources/Settings/SettingsRowViews.swift", "                case let .notifications(warning):\n",
      "                case let .notifications(warning):\n                    cardRows.append(disclosure(\"pingo\", icon: pingoSettingsIcon, title: \"PingoGram\", destination: .pingo))\n", 1),
+
+    # --- The badge in profiles: who else uses PingoGram
+    (CONTEXT, "    private let loggedOutDisposable = MetaDisposable()\n", "    private let loggedOutDisposable = MetaDisposable()\n    private let pingoMarkDisposable = MetaDisposable()\n", 1),
+    (CONTEXT, "        let accountId = context.account.id\n        self.loggedOutDisposable.set((", "        self.pingoMarkDisposable.set(pingoKeepMark(context: context))\n\n        let accountId = context.account.id\n        self.loggedOutDisposable.set((", 1),
+    (CONTEXT, "        self.loggedOutDisposable.dispose()\n", "        self.loggedOutDisposable.dispose()\n        self.pingoMarkDisposable.dispose()\n", 1),
+    # The old profile.
+    (OLD + "PeerInfoHeaderNode.swift", "import PeerInfoData\n", "import PeerInfoData\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (OLD + "PeerInfoHeaderNode.swift", "    let titleStatusIconView: ComponentHostView<Empty>\n", "    private let pingoBadge: PingoProfileBadge\n    private let pingoExpandedBadge: PingoProfileBadge\n\n    let titleStatusIconView: ComponentHostView<Empty>\n", 1),
+    (OLD + "PeerInfoHeaderNode.swift", "        self.titleStatusIconView = ComponentHostView<Empty>()\n", """        self.pingoBadge = PingoProfileBadge()
+        self.titleNode.stateNode(forKey: TitleNodeStateRegular)?.view.addSubview(self.pingoBadge)
+
+        self.pingoExpandedBadge = PingoProfileBadge()
+        self.titleNode.stateNode(forKey: TitleNodeStateExpanded)?.view.addSubview(self.pingoExpandedBadge)
+
+        self.titleStatusIconView = ComponentHostView<Empty>()
+""", 1),
+    (OLD + "PeerInfoHeaderNode.swift", """                nextExpandedIconX += 4.0 + titleExpandedVerifiedIconSize.width
+            }
+        }
+""", """                nextExpandedIconX += 4.0 + titleExpandedVerifiedIconSize.width
+            }
+        }
+
+        // Left of the name, before a verifier's icon. Saved Messages is the user's own peer too, but not a profile.
+        let isPingoOwn = peer?.id == self.context.account.peerId
+        let showsPingo = (!isPingoOwn || self.isSettings || self.isMyProfile) && pingoIsUsed(by: peer, about: (cachedData as? CachedUserData)?.about)
+        self.pingoBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: !isPingoOwn && !self.isAvatarExpanded)
+        self.pingoExpandedBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: false)
+        if showsPingo, case let .user(user) = peer {
+            let room = PingoProfileBadge.size.width + PingoProfileBadge.gap
+            var pingoX = -room
+            var pingoExpandedX = -room
+            if let verifiedIconSize = self.verifiedIconSize, let titleExpandedVerifiedIconSize = self.titleExpandedVerifiedIconSize, verifiedIconSize.width > 0.0 {
+                if case .verified = verifiedIcon {
+                } else {
+                    pingoX -= verifiedIconSize.width + 4.0
+                    pingoExpandedX -= titleExpandedVerifiedIconSize.width + 4.0
+                }
+            }
+            titleHorizontalOffset += room / 2.0
+            // The expanded title is drawn at 0.8 of its size.
+            titleExpandedHorizontalOffset += room * 0.8
+            self.pingoBadge.frame = CGRect(origin: CGPoint(x: pingoX, y: floor((titleSize.height - PingoProfileBadge.size.height) / 2.0)), size: PingoProfileBadge.size)
+            self.pingoExpandedBadge.frame = CGRect(origin: CGPoint(x: pingoExpandedX, y: floor((titleExpandedSize.height - PingoProfileBadge.size.height) / 2.0) + 1.0), size: PingoProfileBadge.size)
+            let context = self.context
+            let name: String? = isPingoOwn ? nil : (user.firstName.flatMap { $0.isEmpty ? nil : $0 } ?? titleStringText)
+            let open = { pingoShowProfileSheet(context: context, name: name) }
+            self.pingoBadge.open = open
+            self.pingoExpandedBadge.open = open
+        }
+""", 1),
+    (OLD + "PeerInfoHeaderNode.swift", "        if !(self.state?.isEditing ?? false) {\n            switch self.currentCredibilityIcon {\n", """        if !(self.state?.isEditing ?? false) {
+            let pingoBadge = self.isAvatarExpanded ? self.pingoExpandedBadge : self.pingoBadge
+            if let result = pingoBadge.hitTest(self.view.convert(point, to: pingoBadge), with: event) {
+                return result
+            }
+            switch self.currentCredibilityIcon {
+""", 1),
+    (OLD + "PeerInfoProfileItems.swift", "import PeerInfoData\n", "import PeerInfoData\nimport PingoGram\n", 1),
+    (OLD + "PeerInfoProfileItems.swift", "            var hasAbout = false\n            if let about = cachedData.about, !about.isEmpty {", "            var hasAbout = false\n            if let about = PingoMark.visible(cachedData.about), !about.isEmpty {", 1),
+    (OLD + "PeerInfoProfileItems.swift", "                    var label: String = \"\"\n                    if let about = cachedData.about, !about.isEmpty {", "                    var label: String = \"\"\n                    if let about = PingoMark.visible(cachedData.about), !about.isEmpty {", 1),
+    (OLD + "PeerInfoProfileItems.swift", "PeerInfoScreenLabeledValueItem(id: ItemAbout, label: label, text: cachedData.about ?? \"\",", "PeerInfoScreenLabeledValueItem(id: ItemAbout, label: label, text: PingoMark.visible(cachedData.about) ?? \"\",", 1),
+    (OLD + "PeerInfoSettingsItems.swift", "import PeerInfoData\nimport PingoGramUI\n", "import PeerInfoData\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (OLD + "PeerInfoSettingsItems.swift", "state.updatingBio ?? (cachedData.about ?? \"\")", "state.updatingBio ?? (PingoMark.visible(cachedData.about) ?? \"\")", 1),
+    (OLD + "PeerInfoScreen.swift", "import PeerInfoCommon\n", "import PeerInfoCommon\nimport PingoGram\n", 1),
+    (OLD + "PeerInfoScreen.swift", "                            let peerBio = cachedData.about ?? \"\"\n", "                            let peerBio = PingoMark.visible(cachedData.about) ?? \"\"\n", 1),
+    (OLD + "PeerInfoScreen.swift", "                                if let bio, bio != cachedData.about {\n                                    updateBioSignal = context.engine.accountData.updateAbout(about: bio)\n",
+     "                                if let bio, bio != peerBio {\n                                    updateBioSignal = context.engine.accountData.updateAbout(about: PingoMark.adding(to: bio, limit: Int(context.userLimits.maxAboutLength)))\n", 1),
+    (OLD + "PeerInfoScreenOpenBio.swift", "import UndoUI\n", "import UndoUI\nimport PingoGram\n", 1),
+    (OLD + "PeerInfoScreenOpenBio.swift", "as? CachedUserData {\n                bioText = cachedData.about\n", "as? CachedUserData {\n                bioText = PingoMark.visible(cachedData.about)\n", 1),
+    (OLD + "PeerInfoScreenOpenPeerInfoContextMenu.swift", "import TelegramUIPreferences\n", "import TelegramUIPreferences\nimport PingoGram\n", 1),
+    (OLD + "PeerInfoScreenOpenPeerInfoContextMenu.swift", "as? CachedUserData {\n                text = cachedData.about\n", "as? CachedUserData {\n                text = PingoMark.visible(cachedData.about)\n", 1),
+    # The new profile and the header of the new Settings.
+    (PROFILE + "ProfileModel/Sources/ProfileContent.swift", "    /// A bot's facts (slice 4a); nil for a user.\n    public var bot:", "    /// The user has PingoGram too.\n    public var hasPingo: Bool = false\n    /// A bot's facts (slice 4a); nil for a user.\n    public var bot:", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "import PeerInfoPaneNode\n", "import PeerInfoPaneNode\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "            about: cachedUserData?.about,\n", "            about: PingoMark.visible(cachedUserData?.about),\n", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "canTranslateBio: cachedUserData?.about.flatMap {", "canTranslateBio: PingoMark.visible(cachedUserData?.about).flatMap {", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", "        self.hasPingo = pingoIsUsed(by: peer, about: cachedUserData?.about)\n        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", 1),
+    (NEW + "ProfileEditSession.swift", "import ProfileModel\n", "import ProfileModel\nimport PingoGram\n", 1),
+    (NEW + "ProfileEditSession.swift", "        self.about = about ?? \"\"\n        self.group = nil\n        self.myProfile = MyProfileForm(originalAbout: about ?? \"\",", "        let about = PingoMark.visible(about) ?? \"\"\n        self.about = about\n        self.group = nil\n        self.myProfile = MyProfileForm(originalAbout: about,", 1),
+    (NEW + "ProfileEditSession.swift", "accountData.updateAbout(about: self.about)", "accountData.updateAbout(about: PingoMark.adding(to: self.about, limit: Int(context.userLimits.maxAboutLength)))", 1),
+    (NEW + "Actions/ProfileSharingHandler.swift", "import LocationUI\n", "import LocationUI\nimport PingoGram\n", 1),
+    (NEW + "Actions/ProfileSharingHandler.swift", "as? CachedUserData {\n            return cachedData.about\n", "as? CachedUserData {\n            return PingoMark.visible(cachedData.about)\n", 1),
+    (NEW + "ProfileHeaderView.swift", "import PeerInfoPaneNode\n", "import PeerInfoPaneNode\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (NEW + "ProfileHeaderView.swift", "    private let verificationMark = ComponentView<Empty>()\n", "    private let verificationMark = ComponentView<Empty>()\n    /// Left of the name, before the verifier's icon.\n    private let pingoBadge = PingoProfileBadge()\n", 1),
+    (NEW + "ProfileHeaderView.swift", "        return [self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in", "        return [self.pingoBadge, self.verificationMark.view, self.statusMark.view, self.badge.view].compactMap { view in", 1),
+    (NEW + "ProfileHeaderView.swift", "        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0\n",
+     "        var left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0\n        if snapshot.hasPingo {\n            left += PingoProfileBadge.size.width + PingoProfileBadge.gap\n        }\n", 1),
+    (NEW + "ProfileHeaderView.swift", "        // The credibility mark, after the emoji status (or 6 pt after the last line).\n", """        let pingoWasHidden = self.pingoBadge.isHidden
+        self.pingoBadge.update(color: colors.name, isShown: snapshot.hasPingo, showsHint: !snapshot.isMyProfile)
+        if snapshot.hasPingo {
+            if self.pingoBadge.superview == nil {
+                self.addSubview(self.pingoBadge)
+            }
+            let size = PingoProfileBadge.size
+            let frame = CGRect(x: firstLineMinX - rooms.left, y: firstLineCenterY - size.height / 2.0, width: size.width, height: size.height)
+            self.pingoBadge.transform = .identity
+            self.pingoBadge.alpha = 1.0
+            let pingoTransition: ComponentTransition = pingoWasHidden ? .immediate : transition
+            pingoTransition.setFrame(view: self.pingoBadge, frame: frame)
+            self.rest.markCenters[ObjectIdentifier(self.pingoBadge)] = CGPoint(x: frame.midX, y: frame.midY)
+            let name: String? = snapshot.isMyProfile ? nil : (snapshot.firstName.isEmpty ? snapshot.title : snapshot.firstName)
+            self.pingoBadge.open = { pingoShowProfileSheet(context: context, name: name) }
+        }
+
+        // The credibility mark, after the emoji status (or 6 pt after the last line).
+""", 1),
+    (NEW + "ProfileHeaderView.swift", "        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {\n            guard let view, let markRest", "        for view in [self.pingoBadge, self.verificationMark.view, self.statusMark.view, self.badge.view] {\n            guard let view, let markRest", 1),
 
     # --- Hidden tabs
     (ROOT_TABS, "import NewsScreen\n", "import NewsScreen\nimport PingoGram\nimport PingoGramUI\n", 1),

@@ -101,3 +101,16 @@ fn ok(v: &PetView) { assert!(v.frame < FRAMES && v.x.is_finite() && v.y <= 852.0
     let t = Instant::now(); for _ in 0..20_000 { black_box(f.matches(black_box(&m))); } println!("filter {:?} per message", t.elapsed() / 20_000);
     let mut p = Pet::new(393.0, 852.0, &LEDGES, 3); let t = Instant::now(); for _ in 0..1_000_000 { black_box(p.step(DT)); } println!("penguin {:?} per frame", t.elapsed() / 1_000_000);
 }
+#[test] fn mark_comes_and_goes() {
+    use pingo_core::{ffi::*, mark};
+    let whole = mark::add("Люблю снег 👨‍👩‍👧", 70).unwrap();
+    assert!(mark::has(&whole) && mark::strip(&whole) == "Люблю снег 👨‍👩‍👧" && mark::add(&whole, 70).is_none());
+    assert_eq!(mark::add("", 70).as_deref(), Some(mark::MARK)); assert_eq!(mark::strip(mark::MARK), "");
+    assert!(mark::add(&"я".repeat(67), 70).is_some() && mark::add(&"я".repeat(68), 70).is_none() && mark::add(&"😀".repeat(34), 70).is_none());
+    assert!(!mark::has("") && !mark::has("a\u{200c}b\u{2063}"));
+    let mut b = [0u8; 16];
+    unsafe {
+        assert_eq!(pingo_mark_add(b.as_ptr(), 0, 70, std::ptr::null_mut(), 0), 9); let e = 0u8; assert_eq!(pingo_mark_add(&e, 0, 70, b.as_mut_ptr(), 16), 9);
+        assert!(pingo_mark_has(b.as_ptr(), 9) && !pingo_mark_has(std::ptr::null(), 0)); assert_eq!(pingo_mark_strip(b.as_ptr(), 9, std::ptr::null_mut(), 0), 0);
+    }
+}

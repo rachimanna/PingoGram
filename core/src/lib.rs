@@ -4,6 +4,7 @@ pub mod deleted;
 pub mod ffi;
 pub mod filter;
 pub mod lock;
+pub mod mark;
 pub mod pet;
 pub mod replies;
 pub mod store;

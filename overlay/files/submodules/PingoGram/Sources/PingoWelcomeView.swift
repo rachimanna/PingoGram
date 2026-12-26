@@ -9,7 +9,7 @@ public final class PingoWelcomeView: UIView {
     private let shade = CAGradientLayer()
     private let stage = UIView()
     private let logo = UIImageView(image: PingoAssets.image("pingo-logo", "png"))
-    private let hello = UILabel(), name = UILabel()
+    private let hello = UILabel(), name = UILabel(), notice = UILabel()
     private let russian = UIButton(type: .custom), english = UIButton(type: .custom)
     private let spinner = UIActivityIndicatorView(style: .medium)
     private var index = 1
@@ -51,6 +51,16 @@ public final class PingoWelcomeView: UIView {
             label.adjustsFontSizeToFitWidth = true
             self.addSubview(label)
         }
+        // People have to know about the badge before they sign in.
+        self.notice.text = "Пользователи PingoGram увидят\nзначок в вашем профиле\nPingoGram users will see a badge in your profile"
+        self.notice.font = .systemFont(ofSize: 12, weight: .medium)
+        self.notice.textColor = .white
+        self.notice.layer.shadowOpacity = 0.7
+        self.notice.layer.shadowRadius = 3
+        self.notice.layer.shadowOffset = .zero
+        self.notice.textAlignment = .center
+        self.notice.numberOfLines = 0
+        self.addSubview(self.notice)
         self.russian.setTitle("Продолжить на русском", for: .normal)
         self.russian.setTitleColor(.black, for: .normal)
         self.russian.backgroundColor = .white
@@ -125,7 +135,7 @@ public final class PingoWelcomeView: UIView {
         shade.frame = photo.bounds
         photo.layer.addSublayer(shade)
         rest.addSubview(photo)
-        for view in [self.hello, self.name, self.russian, self.english] {
+        for view in [self.hello, self.name, self.notice, self.russian, self.english] {
             if let copy = view.snapshotView(afterScreenUpdates: false) {
                 copy.frame = view.frame
                 rest.addSubview(copy)
@@ -157,7 +167,9 @@ public final class PingoWelcomeView: UIView {
         let bottom = size.height - max(insets.bottom, 20) - 12
         self.setFrame(self.english, CGRect(x: x, y: bottom - 54, width: width, height: 54))
         self.setFrame(self.russian, CGRect(x: x, y: bottom - 54 - 12 - 54, width: width, height: 54))
-        self.spinner.center = CGPoint(x: x + width / 2, y: bottom - 54 - 12 - 54 - 30)
+        let notice = ceil(self.notice.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        self.setFrame(self.notice, CGRect(x: x, y: bottom - 54 - 12 - 54 - 14 - notice, width: width, height: notice))
+        self.spinner.center = CGPoint(x: x + width / 2, y: bottom - 54 - 12 - 54 - 14 - notice - 26)
     }
 
     /// Unlike `frame`, safe while the view is scaled by a press.
@@ -190,7 +202,7 @@ public final class PingoWelcomeView: UIView {
             return
         }
         self.flyIn()
-        for (view, delay) in [(self.hello as UIView, 1.15), (self.name, 1.3), (self.russian, 1.6), (self.english, 1.7)] {
+        for (view, delay) in [(self.hello as UIView, 1.15), (self.name, 1.3), (self.notice, 1.5), (self.russian, 1.6), (self.english, 1.7)] {
             view.alpha = 0
             view.transform = CGAffineTransform(translationX: 0, y: 26)
             UIView.animate(withDuration: 0.7, delay: delay, usingSpringWithDamping: 0.9, initialSpringVelocity: 0, options: [.allowUserInteraction], animations: {

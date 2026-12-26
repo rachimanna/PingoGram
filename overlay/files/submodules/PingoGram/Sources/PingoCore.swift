@@ -204,6 +204,34 @@ public final class PingoCore: @unchecked Sendable {
     }
 }
 
+/// The invisible mark in "О себе" by which PingoGram users see each other's badge.
+public enum PingoMark {
+    public static func isIn(_ about: String?) -> Bool {
+        return about.map { withBytes($0) { pingo_mark_has($0, $1) } } ?? false
+    }
+
+    /// What the person wrote, for showing and editing.
+    public static func visible(_ about: String?) -> String? {
+        guard let about, self.isIn(about) else {
+            return about
+        }
+        var text = about
+        return text.withUTF8 { bytes in readText { pingo_mark_strip(bytes.baseAddress, bytes.count, $0, $1) } } ?? ""
+    }
+
+    /// The text to save; unchanged when it has the mark or no room for it.
+    public static func adding(to about: String, limit: Int) -> String {
+        // An empty Swift string has no address, and Rust takes that for a mistake.
+        var text = about
+        return text.withUTF8 { bytes in
+            var none: UInt8 = 0
+            return withUnsafePointer(to: &none) { empty in
+                readText { pingo_mark_add(bytes.baseAddress ?? empty, bytes.count, max(0, limit), $0, $1) }
+            }
+        } ?? about
+    }
+}
+
 private func withBytes(_ text: String, _ body: (UnsafePointer<UInt8>?, Int) -> Bool) -> Bool {
     var text = text
     return text.withUTF8 { body($0.baseAddress, $0.count) }
