@@ -40,14 +40,14 @@ private final class PingoScreen: ViewController {
 
         super.init(navigationBarPresentationData: nil)
 
-        self.statusBar.statusBarStyle = self.isDark ? .White : .Black
+        // The sky of the photo is dark enough for white by day too.
+        self.statusBar.statusBarStyle = .White
         self.presentationDataDisposable = (context.sharedContext.presentationData
         |> deliverOnMainQueue).start(next: { [weak self] presentationData in
             guard let self, self.isDark != presentationData.theme.overallDarkAppearance else {
                 return
             }
             self.isDark = presentationData.theme.overallDarkAppearance
-            self.statusBar.statusBarStyle = self.isDark ? .White : .Black
             self.page?.setDark(self.isDark)
         })
     }

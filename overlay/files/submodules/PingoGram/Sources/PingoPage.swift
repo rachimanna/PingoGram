@@ -9,7 +9,7 @@ public class PingoPage: UIView {
     private let background = UIImageView()
     private let snow = PingoSnowView(.page)
     private let backButton = UIButton(type: .system)
-    private let titleLabel = UILabel()
+    private let titleLabel: PingoPlateLabel
     private var panels: [PingoPanelView] = []
     /// The photo is shared: a page opened from another one shows the same.
     private nonisolated(unsafe) static weak var lastPhoto: UIImage?
@@ -20,18 +20,15 @@ public class PingoPage: UIView {
 
     public init(title: String, isDark: Bool) {
         self.style = PingoStyle(isDark: isDark)
+        self.titleLabel = PingoPlateLabel(title: title)
         super.init(frame: .zero)
         self.background.contentMode = .scaleAspectFill
         self.background.clipsToBounds = true
         self.scroll.contentInsetAdjustmentBehavior = .never
         self.scroll.showsVerticalScrollIndicator = false
         self.scroll.keyboardDismissMode = .interactive
-        self.titleLabel.text = title
-        self.titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        self.titleLabel.textAlignment = .center
-        self.titleLabel.adjustsFontSizeToFitWidth = true
-        self.titleLabel.accessibilityTraits = .header
         self.backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
+        self.backButton.layer.cornerRadius = 22
         self.backButton.accessibilityLabel = "Назад"
         self.backButton.addTarget(self, action: #selector(self.backPressed), for: .touchUpInside)
         for view in [self.background, self.snow, self.scroll, self.backButton, self.titleLabel] {
@@ -72,7 +69,8 @@ public class PingoPage: UIView {
                 self.background.image = photo
             }
         }
-        self.titleLabel.textColor = self.style.text
+        self.titleLabel.apply(style: self.style)
+        self.backButton.backgroundColor = self.style.plate
         self.backButton.tintColor = self.style.text
         for panel in self.panels {
             panel.apply(style: self.style)
@@ -108,8 +106,8 @@ public class PingoPage: UIView {
         let top = max(self.insets.top, 20)
         // Cards go away under the title, and the photo behind it stays whole.
         self.scroll.frame = CGRect(x: 0, y: top + 44, width: self.size.width, height: max(0, self.size.height - top - 44))
-        self.backButton.frame = CGRect(x: self.insets.left + 6, y: top, width: 44, height: 44)
-        self.titleLabel.frame = CGRect(x: self.insets.left + 60, y: top, width: self.size.width - self.insets.left - self.insets.right - 120, height: 44)
+        self.backButton.frame = CGRect(x: left, y: top, width: 44, height: 44)
+        self.titleLabel.placeInMiddle(of: CGRect(x: left + 52, y: top, width: width - 104, height: 44))
         let bottom = self.layoutContent(x: left, y: 0, width: width)
         self.scroll.contentSize = CGSize(width: self.size.width, height: max(self.scroll.bounds.height, bottom + self.insets.bottom + 16))
     }

@@ -59,6 +59,8 @@ struct PingoStyle {
     var suffix: String { return self.isDark ? "dark" : "light" }
     var backdrop: UIColor { return self.isDark ? color(0x152a45) : color(0xcfe0ec) }
     var card: UIColor { return self.isDark ? color(0x162238) : .white }
+    /// Behind words that stand on the photo.
+    var plate: UIColor { return self.card.withAlphaComponent(0.86) }
     var pressed: UIColor { return self.isDark ? color(0x24324c) : color(0xe5e5ea) }
     var text: UIColor { return self.isDark ? .white : .black }
     var secondary: UIColor { return self.isDark ? color(0xa3b1c6) : color(0x6b6b70) }
@@ -68,9 +70,10 @@ struct PingoStyle {
     var switchOn: UIColor { return color(0x34c759) }
 }
 
-/// Words that stand on the photo: a heading above a card or a note below it, on a small plate like the dates in chats.
+/// Words that stand on the photo: a page's title, a heading above a card or a note below it, on a small plate like the dates in chats.
 final class PingoPlateLabel: UIView {
     private let label = UILabel()
+    private var isTitle = false
 
     var text: String? {
         get { return self.label.text }
@@ -92,11 +95,25 @@ final class PingoPlateLabel: UIView {
         self.addSubview(self.label)
     }
 
+    convenience init(title: String) {
+        self.init(heading: true, title)
+        self.isTitle = true
+        self.layer.cornerRadius = 17
+        self.label.font = .systemFont(ofSize: 17, weight: .semibold)
+        self.label.adjustsFontSizeToFitWidth = true
+    }
+
     required init?(coder: NSCoder) { return nil }
 
     func apply(style: PingoStyle) {
-        self.backgroundColor = style.card.withAlphaComponent(0.86)
-        self.label.textColor = style.isDark ? style.secondary : style.text
+        self.backgroundColor = style.plate
+        self.label.textColor = style.isDark && !self.isTitle ? style.secondary : style.text
+    }
+
+    func placeInMiddle(of area: CGRect) {
+        let width = min(ceil(self.label.sizeThatFits(area.size).width), area.width - 28)
+        self.frame = CGRect(x: floor(area.midX - width / 2) - 14, y: area.midY - 17, width: width + 28, height: 34)
+        self.label.frame = CGRect(x: 14, y: 0, width: width, height: 34)
     }
 
     /// Puts it over a card's left side, no wider than the card, and returns where it ends.
