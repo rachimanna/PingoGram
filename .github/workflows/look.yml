@@ -1,0 +1,67 @@
+name: Look at the screens
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - overlay/files/submodules/PingoGram/Sources/PingoUpdateScreen.swift
+      - ci/look/**
+      - .github/workflows/look.yml
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      SOURCES: overlay/files/submodules/PingoGram/Sources
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          M="$RUNNER_TEMP/m"; APP="$RUNNER_TEMP/Look.app"
+          mkdir -p "$M/sqlcipher" "$M/core" "$APP"
+          cp core/include/pingo_core.h "$M/core/"
+          printf 'module PingoCoreC { header "pingo_core.h" export * }\n' > "$M/core/module.modulemap"
+          printf '#include <sqlite3.h>\nint sqlite3_key(sqlite3 *db, const void *key, int size);\nint sqlite3_key_v2(sqlite3 *db, const char *name, const void *key, int size);\n' > "$M/sqlcipher/s.h"
+          printf 'module sqlcipher { header "s.h" export * }\n' > "$M/sqlcipher/module.modulemap"
+          cp overlay/files/submodules/TelegramUI/Resources/PingoGram/*.{png,jpg} news.json "$APP/"
+          plutil -create xml1 "$APP/Info.plist"
+          plutil -insert CFBundleIdentifier -string app.pingogram.look "$APP/Info.plist"
+          plutil -insert CFBundleExecutable -string Look "$APP/Info.plist"
+          plutil -insert CFBundlePackageType -string APPL "$APP/Info.plist"
+          plutil -insert CFBundleShortVersionString -string 1 "$APP/Info.plist"
+          plutil -insert CFBundleVersion -string 1 "$APP/Info.plist"
+          plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
+          plutil -insert UILaunchScreen -json '{}' "$APP/Info.plist"
+          # The screen needs no functions of the core, so they may stay missing.
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -module-name PingoGram -target "$(uname -m)-apple-ios16.0-simulator" \
+            -I "$M/core" -I "$M/sqlcipher" -Xlinker -undefined -Xlinker dynamic_lookup "$SOURCES"/*.swift ci/look/Look.swift -o "$APP/Look"
+          codesign --force --sign - "$APP"
+      - name: Pictures
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)][-1].identifier')
+          TYPES=$(xcrun simctl list runtimes -j | jq -r --arg r "$RUNTIME" '.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[].identifier')
+          BIG=$(grep -E 'iPhone-1[0-9](-Pro)?$' <<< "$TYPES" | tail -1); SMALL=$(grep -E 'iPhone-(SE|16e|17e|13-mini)' <<< "$TYPES" | head -1)
+          echo "$RUNTIME $BIG $SMALL"
+          for type in $BIG $SMALL; do
+            id=$(xcrun simctl create look "$type" "$RUNTIME")
+            xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
+            xcrun simctl install "$id" "$RUNNER_TEMP/Look.app"
+            for kind in light dark large; do
+              if [ "$kind" = large ]; then xcrun simctl ui "$id" appearance light; xcrun simctl ui "$id" content_size accessibility-large; else xcrun simctl ui "$id" appearance "$kind"; fi
+              xcrun simctl launch --terminate-running-process "$id" app.pingogram.look; sleep 6
+              xcrun simctl io "$id" screenshot "$RUNNER_TEMP/out/${type##*.}-$kind.png"
+            done
+            xcrun simctl shutdown "$id"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: look
+          path: ${{ runner.temp }}/out

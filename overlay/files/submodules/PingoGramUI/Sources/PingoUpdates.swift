@@ -39,7 +39,7 @@ public final class PingoUpdateOffer: NSObject {
         guard let navigation = self.navigation, let window = self.context.sharedContext.mainWindow else {
             return
         }
-        let screen = PingoUpdateScreen(build: version.build)
+        let screen = PingoUpdateScreen(version: version)
         screen.later = {
             PingoUpdate.later(version)
         }

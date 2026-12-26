@@ -479,10 +479,16 @@ enum PingoDeletedMedia {
             let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Одноразовые фото, видео и голосовые, которые вы сохранили, удалятся тоже. Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
             let clear = { (accounts: [Account]) in
                 DispatchQueue.global(qos: .userInitiated).async { [weak page] in
-                    accounts.forEach { PingoKeptMedia.clear($0) }
+                    // Every account gets its turn, even after one that did not work out.
+                    let isCleared = accounts.map { PingoKeptMedia.clear($0) }.allSatisfy { $0 }
                     DispatchQueue.main.async {
                         if let page {
                             self.show(on: page, context: context)
+                        }
+                        if !isCleared {
+                            let alert = UIAlertController(title: "Удалилось не всё", message: "iPhone не дал удалить часть файлов. Откройте PingoGram заново и попробуйте ещё раз.", preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: "Понятно", style: .cancel))
+                            context.sharedContext.mainWindow?.presentNative(alert)
                         }
                     }
                 }

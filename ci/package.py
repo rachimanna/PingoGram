@@ -16,6 +16,8 @@ from signing import BUNDLE_ID, TEAM_ID
 
 NAME = "PingoGram"
 VOICE = pathlib.Path(__file__).resolve().parent.parent / "voice"
+# What the update screen in the app tells about. Rewrite it for every release: up to three things.
+NEWS = json.loads((pathlib.Path(__file__).resolve().parent.parent / "news.json").read_text())
 ABOUT = "PingoGram: неофициальный клиент Telegram."
 
 
@@ -87,7 +89,8 @@ def main():
             "versions": [{
                 "version": version, "buildVersion": build, "date": today, "downloadURL": download,
                 "size": packed.stat().st_size, "minOSVersion": info["MinimumOSVersion"],
-                "localizedDescription": f"{NAME} на основе Telegram {version}",
+                "localizedDescription": "\n".join([f"{item['title']}. {item['text']}." for item in NEWS] + [f"На основе Telegram {version}."]),
+                "pingoNews": NEWS,
             }],
             "appPermissions": {"entitlements": [], "privacy": privacy},
         }],
