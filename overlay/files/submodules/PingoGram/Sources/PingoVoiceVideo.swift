@@ -5,7 +5,7 @@ import Foundation
 public enum PingoVoiceVideo {
     /// Calls back on the main thread with the file to use. Nil when the voice could not be changed: the user must
     /// not send their own voice while believing it is another.
-    public static func change(path: String, _ done: @escaping @Sendable (String?) -> Void) {
+    public static func change(path: String, _ done: @escaping (String?) -> Void) {
         guard PingoVoice.current != nil else {
             return done(path)
         }
