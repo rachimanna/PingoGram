@@ -229,6 +229,54 @@ EDITS = [
 """, 1),
     (NEW + "ProfileHeaderView.swift", "        for view in [self.verificationMark.view, self.statusMark.view, self.badge.view] {\n            guard let view, let markRest", "        for view in [self.pingoBadge, self.verificationMark.view, self.statusMark.view, self.badge.view] {\n            guard let view, let markRest", 1),
 
+    # --- The level the user chose for their own profile
+    (OLD + "PeerInfoHeaderNode.swift", "        #if DEBUG && false\n        if \"\".isEmpty {\n            let starRating: TelegramStarRating\n",
+     """        if peer?.id == self.context.account.peerId, self.isSettings || self.isMyProfile, let chosen = pingoChosenRating() {
+            self.currentStarRating = chosen
+            self.currentPendingStarRating = nil
+        }
+
+        #if DEBUG && false
+        if "".isEmpty {
+            let starRating: TelegramStarRating
+""", 1),
+    (OLD + "PeerInfoScreen.swift", "    override public func viewDidAppear(_ animated: Bool) {\n        super.viewDidAppear(animated)\n",
+     """    private var pingoShownLevel = PingoCore.shared?.level
+
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if self.pingoShownLevel != PingoCore.shared?.level {
+            self.pingoShownLevel = PingoCore.shared?.level
+            if let (layout, navigationHeight) = self.validLayout {
+                self.controllerNode.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
+            }
+        }
+""", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "            level = Int(starRating.level)\n        }\n", """            level = Int(starRating.level)
+        }
+        if isMyProfile, user.id == context.account.peerId, let chosen = pingoChosenRating() {
+            level = Int(chosen.level)
+        }
+""", 1),
+    (NEW + "Actions/ProfileHeaderTapHandler.swift", "import WalletSendScreen\n", "import WalletSendScreen\nimport PingoGramUI\n", 1),
+    (NEW + "Actions/ProfileHeaderTapHandler.swift", "        guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {\n",
+     """        if let peer = environment.userPeer, peer.id == environment.context.account.peerId, let chosen = pingoChosenRating() {
+            environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: chosen, pendingStarRating: nil, customTheme: environment.presentationData.theme))
+            return
+        }
+        guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
+""", 1),
+    (NEW + "Settings/SettingsScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),
+    (NEW + "Settings/SettingsScreenComponent.swift", "            self.core.host = self\n            self.core.install(in: self)\n", "            self.core.host = self\n            self.core.install(in: self)\n            NotificationCenter.default.addObserver(self, selector: #selector(self.pingoUpdateLevel), name: pingoLevelChanged, object: nil)\n", 1),
+    (NEW + "Settings/SettingsScreenComponent.swift", "        deinit {\n", """        @objc private func pingoUpdateLevel() {
+            self.state?.updated(transition: .immediate)
+        }
+
+        deinit {
+""", 1),
+    # Telegram draws up to three digits; a fourth has to be smaller.
+    (PROFILE + "PeerInfoRatingComponent/Sources/PeerInfoRatingComponent.swift", "                titleScale = 0.8\n            } else {\n                titleScale = 0.6\n            }\n", "                titleScale = 0.8\n            } else {\n                titleScale = level < 1000 ? 0.6 : 0.45\n            }\n", 1),
+
     # --- Hidden tabs
     (ROOT_TABS, "import NewsScreen\n", "import NewsScreen\nimport PingoGram\nimport PingoGramUI\n", 1),
     (ROOT_TABS, "    private var permissionsDisposable: Disposable?\n", "    private var pingoTabs = (calls: false, news: false)\n    private var permissionsDisposable: Disposable?\n", 1),

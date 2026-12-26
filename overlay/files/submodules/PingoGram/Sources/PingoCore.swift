@@ -160,6 +160,15 @@ public final class PingoCore: @unchecked Sendable {
         }
     }
 
+    /// The level the user's own profile shows on this phone, up to four digits; 0 is the real one.
+    public var level: Int {
+        get { return Int(pingo_level_get(self.handle)) }
+        set {
+            pingo_level_set(self.handle, UInt32(clamping: newValue))
+            self.save()
+        }
+    }
+
     // MARK: Word filter
 
     public var filterRules: [String] {

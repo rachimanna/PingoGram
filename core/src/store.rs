@@ -50,7 +50,8 @@ fn write(s: &State, with_deleted: bool) -> Vec<u8> {
     o.extend_from_slice(MAGIC);
     u(&mut o, VERSION);
     u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3 | u32::from(s.session_copies) << 4 | u32::from(s.keep_oneshot) << 5 | u32::from(s.keep_stories) << 6 | u32::from(s.ignore_protected) << 7 | u32::from(s.chat_pet_off) << 8);
-    u(&mut o, s.badge);
+    // The level sits above the badge: files written before it have zeros there.
+    u(&mut o, s.badge & 0xffff | u32::from(s.level) << 16);
     u(&mut o, s.tabs.bits());
     for list in [s.filter.rules(), s.replies.items()] {
         u(&mut o, list.len() as u32);
@@ -92,7 +93,8 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
     s.keep_stories = f & 64 != 0;
     s.ignore_protected = f & 128 != 0;
     s.chat_pet_off = f & 256 != 0;
-    s.badge = r.u32()?;
+    let looks = r.u32()?;
+    (s.badge, s.level) = (looks & 0xffff, (looks >> 16) as u16);
     s.tabs = HiddenTabs::from_bits(r.u32()?);
     for _ in 0..r.u32()? {
         s.filter.add(r.text()?);

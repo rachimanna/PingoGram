@@ -128,6 +128,7 @@ public final class PingoSettingsPage: PingoPage {
         case replies
         case icon
         case badge
+        case level
         case sessions
         case deletedMedia
     }
@@ -191,6 +192,7 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Пинго в чате", subtitle: "Катается по строке ввода", trailing: .toggle(core.isOn(.chatPet))),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
+                PingoRow(title: "Уровень профиля", trailing: .link(core.level == 0 ? "Настоящий" : "\(core.level)"), opens: true),
             ],
             [
                 PingoRow(title: "Одноразовые медиа", subtitle: "Остаются у вас после просмотра", trailing: .toggle(core.isOn(.keepOneshot))),
@@ -222,6 +224,8 @@ public final class PingoSettingsPage: PingoPage {
         case (0, 3):
             self.open?(.replies)
         case (2, 4):
+            self.open?(.level)
+        case (2, 5):
             self.open?(.badge)
         case (1, _):
             self.open?(.sessions)

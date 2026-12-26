@@ -83,6 +83,11 @@ pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool)
 pub unsafe extern "C" fn pingo_badge_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.badge) } }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_badge_set(h: *const Pingo, badge: u32) { unsafe { with(h, (), |s| s.badge = badge) } }
+#[no_mangle]
+pub unsafe extern "C" fn pingo_level_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| u32::from(s.level)) } }
+/// Four digits are the most Telegram's level badge has room for.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_level_set(h: *const Pingo, level: u32) { unsafe { with(h, (), |s| s.level = level.min(9999) as u16) } }
 
 #[no_mangle]
 pub unsafe extern "C" fn pingo_filter_add(h: *const Pingo, p: *const u8, len: usize) -> bool {

@@ -24,6 +24,7 @@ private final class PingoScreen: ViewController {
         case list(PingoListPage.Kind)
         case icon
         case badge
+        case level
         case sessions(PingoSessions.Kind)
     }
 
@@ -82,6 +83,8 @@ private final class PingoScreen: ViewController {
                         kind = .icon
                     case .badge:
                         kind = .badge
+                    case .level:
+                        kind = .level
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -102,6 +105,12 @@ private final class PingoScreen: ViewController {
                 page = PingoIconPage(isDark: self.isDark)
             case .badge:
                 page = PingoBadgePage(isDark: self.isDark)
+            case .level:
+                let level = PingoLevelPage(core: core, isDark: self.isDark, shape: pingoLevelShape)
+                level.changed = {
+                    NotificationCenter.default.post(name: pingoLevelChanged, object: nil)
+                }
+                page = level
             case let .sessions(kind):
                 let sections = PingoSectionsPage(title: kind.title, isDark: self.isDark)
                 self.sessions = PingoSessions(context: self.context, kind: kind, page: sections, push: { [weak self] kind in
