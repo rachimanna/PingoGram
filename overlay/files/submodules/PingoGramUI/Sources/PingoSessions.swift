@@ -322,9 +322,9 @@ final class PingoSessions: NSObject, UIDocumentPickerDelegate {
 
     private func read(_ urls: [URL], passcode: String) {
         self.say("Читаю файл…", isBusy: true)
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try PingoSessionFiles.read(urls, passcode: passcode) }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self else {
                     return
                 }
