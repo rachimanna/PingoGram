@@ -5,8 +5,11 @@ pub mod ffi;
 pub mod filter;
 pub mod lock;
 pub mod mark;
+pub mod oneshot;
 pub mod pet;
+pub mod protected;
 pub mod replies;
+pub mod stories;
 pub mod store;
 pub mod tabs;
 
@@ -26,6 +29,12 @@ pub struct State {
     pub chat_snow: bool,
     /// Copies of the logins in the Keychain.
     pub session_copies: bool,
+    /// Keep open-once photos, videos, round messages and voice notes.
+    pub keep_oneshot: bool,
+    /// Ignore the author's ban on screenshots and saving in stories.
+    pub keep_stories: bool,
+    /// Ignore the "restrict saving content" flag in chats and channels.
+    pub ignore_protected: bool,
     pub icon: u32,
     pub filter: WordFilter,
     pub replies: QuickReplies,

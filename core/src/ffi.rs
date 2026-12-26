@@ -1,5 +1,5 @@
 //! C interface. Every call is safe from any thread, tolerates null handles and never unwinds into Swift.
-use crate::{deleted::{self, Key}, mark, pet::{Pet, PetView}, store::{self, Loaded}, tabs::Tab, State};
+use crate::{deleted::{self, Key}, mark, oneshot, pet::{Pet, PetView}, protected, store::{self, Loaded}, stories, tabs::Tab, State};
 use std::{ffi::{c_char, CStr}, panic::{catch_unwind, AssertUnwindSafe}, path::PathBuf, ptr, slice, sync::Mutex};
 
 pub struct Pingo { path: PathBuf, state: Mutex<State>, writing: Mutex<()> }
@@ -49,14 +49,15 @@ pub unsafe extern "C" fn pingo_save(h: *const Pingo) -> bool {
     !bytes.is_empty() && guard(false, || store::save(&p.path, &bytes).is_ok())
 }
 
-/// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID, 3 snow in chats.
+/// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID, 3 snow in chats, 4 session copies,
+/// 5 keep one-time media, 6 keep stories, 7 ignore "restrict saving content".
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_get(h: *const Pingo, which: u32) -> bool {
-    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, _ => false }) }
+    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, 5 => s.keep_oneshot, 6 => s.keep_stories, 7 => s.ignore_protected, _ => false }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool) {
-    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, _ => {} }) }
+    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, _ => {} }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_icon_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.icon) } }
@@ -161,6 +162,24 @@ pub unsafe extern "C" fn pingo_mark_strip(p: *const u8, len: usize, out: *mut u8
 #[no_mangle]
 pub unsafe extern "C" fn pingo_mark_add(p: *const u8, len: usize, limit: usize, out: *mut u8, cap: usize) -> usize {
     unsafe { text(p, len) }.and_then(|t| mark::add(t, limit)).map_or(0, |t| unsafe { give(&t, out, cap) })
+}
+
+/// `facts`: 1 secret chat, 2 open-once, 4 self-destruct timer, 8 sent by this user.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_oneshot_should_keep(h: *const Pingo, facts: u32) -> bool {
+    unsafe { with(h, false, |s| oneshot::should_keep(s.keep_oneshot, facts)) }
+}
+
+/// `facts`: 1 forbids copy, 2 forbids forward, 4 close friends.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_stories_allow_capture(h: *const Pingo, facts: u32) -> bool {
+    unsafe { with(h, false, |s| stories::allow_capture(s.keep_stories, facts)) }
+}
+
+/// `facts`: 1 no-forwards flag is on, 2 secret chat.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_protected_allow(h: *const Pingo, facts: u32) -> bool {
+    unsafe { with(h, false, |s| protected::allow(s.ignore_protected, facts)) }
 }
 
 // The penguin belongs to the main thread and has no lock.

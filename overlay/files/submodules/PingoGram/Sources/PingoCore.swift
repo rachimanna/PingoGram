@@ -9,6 +9,9 @@ public final class PingoCore: @unchecked Sendable {
         case chatLock = 2
         case chatSnow = 3
         case sessionCopies = 4
+        case keepOneshot = 5
+        case keepStories = 6
+        case ignoreProtected = 7
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {
@@ -24,6 +27,33 @@ public final class PingoCore: @unchecked Sendable {
         public static let disappearing = DeletionFacts(rawValue: 2)
         public static let deletedByMe = DeletionFacts(rawValue: 4)
         public static let autoDelete = DeletionFacts(rawValue: 8)
+    }
+
+    /// What one piece of media is at the moment it opens.
+    public struct OneshotFacts: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let secretChat = OneshotFacts(rawValue: 1)
+        public static let oneTime = OneshotFacts(rawValue: 2)
+        public static let selfDestructTimer = OneshotFacts(rawValue: 4)
+        public static let sentByMe = OneshotFacts(rawValue: 8)
+    }
+
+    /// What the author set on one story.
+    public struct StoryFacts: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let forbidsCopy = StoryFacts(rawValue: 1)
+        public static let forbidsForward = StoryFacts(rawValue: 2)
+        public static let closeFriends = StoryFacts(rawValue: 4)
+    }
+
+    /// Why a chat or channel asks to restrict saving content.
+    public struct ProtectedFacts: OptionSet, Sendable {
+        public let rawValue: UInt32
+        public init(rawValue: UInt32) { self.rawValue = rawValue }
+        public static let noForwards = ProtectedFacts(rawValue: 1)
+        public static let secretChat = ProtectedFacts(rawValue: 2)
     }
 
     /// Set once at launch, before anything reads it.
@@ -175,6 +205,20 @@ public final class PingoCore: @unchecked Sendable {
     public func forgetDeleted(peer: Int64) {
         pingo_deleted_forget_peer(self.handle, peer)
         self.save()
+    }
+
+    // MARK: One-time media, stories, protected content
+
+    public func shouldKeepOneshot(_ facts: OneshotFacts) -> Bool {
+        return pingo_oneshot_should_keep(self.handle, facts.rawValue)
+    }
+
+    public func allowStoryCapture(_ facts: StoryFacts) -> Bool {
+        return pingo_stories_allow_capture(self.handle, facts.rawValue)
+    }
+
+    public func allowProtected(_ facts: ProtectedFacts) -> Bool {
+        return pingo_protected_allow(self.handle, facts.rawValue)
     }
 
     // MARK: Chats behind Face ID

@@ -156,7 +156,7 @@ public final class PingoSettingsPage: PingoPage {
     public let pet = PingoPetView()
 
     private let core: PingoCore
-    private let cards = [PingoCardView(), PingoCardView(), PingoCardView()]
+    private let cards = [PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView()]
     private var lockNote: String?
     /// The space photos and videos of deleted messages take, as text.
     public var deletedMedia: String? {
@@ -208,6 +208,11 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
             ],
+            [
+                PingoRow(title: "Одноразовые медиа", subtitle: "Фото, видео, кружки и голосовые, открытые один раз, остаются у вас", trailing: .toggle(core.isOn(.keepOneshot))),
+                PingoRow(title: "Истории без ограничений", subtitle: "Скриншоты и сохранение, где автор это запретил", trailing: .toggle(core.isOn(.keepStories))),
+                PingoRow(title: "Защита контента", subtitle: "Пересылка, скриншоты и сохранение в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
+            ],
         ]
         for (c, card) in self.cards.enumerated() {
             card.update(models[c], style: self.style, animated: animated) { r, row in
@@ -258,6 +263,12 @@ public final class PingoSettingsPage: PingoPage {
             return
         case (2, 0):
             self.core.set(.chatSnow, on: on)
+        case (3, 0):
+            self.core.set(.keepOneshot, on: on)
+        case (3, 1):
+            self.core.set(.keepStories, on: on)
+        case (3, 2):
+            self.core.set(.ignoreProtected, on: on)
         default:
             for tab in PingoCore.Tab.allCases {
                 self.core.setHidden(on, tab)
