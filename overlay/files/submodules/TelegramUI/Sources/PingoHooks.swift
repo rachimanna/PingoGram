@@ -32,6 +32,23 @@ func pingoConnect() {
     }, isMarked: { peer, namespace, id in
         return PingoCore.shared?.deletionTime(peer: peer, space: namespace, id: id) != nil
     })
+    PingoRestrictions.install(PingoRestrictions(keepsOneshot: { isSecretChat, isViewOnce, hasTimer, isMine in
+        var facts: PingoCore.OneshotFacts = []
+        if isSecretChat { facts.insert(.secretChat) }
+        if isViewOnce { facts.insert(.oneTime) }
+        if hasTimer { facts.insert(.selfDestructTimer) }
+        if isMine { facts.insert(.sentByMe) }
+        return PingoCore.shared?.shouldKeepOneshot(facts) == true
+    }, allowsStory: { isForwardingDisabled, isCloseFriends in
+        var facts: PingoCore.StoryFacts = []
+        if isForwardingDisabled { facts.insert([.forbidsCopy, .forbidsForward]) }
+        if isCloseFriends { facts.insert(.closeFriends) }
+        return PingoCore.shared?.allowStoryCapture(facts) == true
+    }, allowsProtected: { isSecretChat in
+        var facts: PingoCore.ProtectedFacts = [.noForwards]
+        if isSecretChat { facts.insert(.secretChat) }
+        return PingoCore.shared?.allowProtected(facts) == true
+    }))
 }
 
 /// Puts the badge behind the camera cutout; it follows the chosen theme.

@@ -473,7 +473,7 @@ enum PingoDeletedMedia {
         guard page.deletedMedia != "Пусто" else {
             return
         }
-        let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
+        let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Одноразовые фото, видео и голосовые, которые вы сохранили, удалятся тоже. Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
         alert.addAction(UIAlertAction(title: "Удалить", style: .destructive) { [weak page] _ in
             let _ = (self.accounts(context)

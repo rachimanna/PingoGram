@@ -210,8 +210,8 @@ public final class PingoSettingsPage: PingoPage {
             ],
             [
                 PingoRow(title: "Одноразовые медиа", subtitle: "Фото, видео, кружки и голосовые, открытые один раз, остаются у вас", trailing: .toggle(core.isOn(.keepOneshot))),
-                PingoRow(title: "Истории без ограничений", subtitle: "Скриншоты и сохранение, где автор это запретил", trailing: .toggle(core.isOn(.keepStories))),
-                PingoRow(title: "Защита контента", subtitle: "Пересылка, скриншоты и сохранение в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
+                PingoRow(title: "Истории без ограничений", subtitle: "Скриншоты и сохранение, где автор это запретил. Кроме историй для близких друзей", trailing: .toggle(core.isOn(.keepStories))),
+                PingoRow(title: "Защита контента", subtitle: "Скриншоты, копирование и сохранение в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
             ],
         ]
         for (c, card) in self.cards.enumerated() {

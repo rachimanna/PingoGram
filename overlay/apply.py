@@ -31,6 +31,12 @@ ACCOUNT = CORE + "Account/Account.swift"
 MEDIA_BOX = "submodules/Postbox/Sources/MediaBox.swift"
 CLEANUP = "submodules/Postbox/Sources/TimeBasedCleanup.swift"
 STATUS = "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/"
+POSTBOX = "submodules/Postbox/Sources/Postbox.swift"
+ACTIONS = "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
+CONTENT = "submodules/TelegramUI/Sources/ChatControllerContentData.swift"
+STORY = "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/"
+ITEMS = "submodules/TelegramUI/Components/Chat/"
+CHAT_SEARCH = "submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift"
 
 # (file, old text, new text, how many times the old text occurs)
 EDITS = [
@@ -633,6 +639,81 @@ EDITS = [
         for id in ids {
 """, 1),
     (APP, "        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", "        pingoRestoreAccounts(accountManager: accountManager)\n        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", 1),
+
+    # --- One-time media: see PingoStoreHook
+    (POSTBOX, """            if case let .update(updatedMessage) = update(message) {
+                self.messageHistoryTable.updateMessage(id, message: updatedMessage, """, """            if case let .update(requestedMessage) = update(message) {
+                let updatedMessage = PingoStoreHook.merged(message, requestedMessage, mediaBox: self.mediaBox)
+                self.messageHistoryTable.updateMessage(id, message: updatedMessage, """, 1),
+    (POSTBOX, """    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
+""", """    fileprivate func addMessages(transaction: Transaction, messages requestedMessages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
+        let messages = requestedMessages.map { message -> StoreMessage in
+            guard PingoStoreHook.matters?(message) == true, case let .Id(id) = message.id, let index = self.messageHistoryIndexTable.getIndex(id), let stored = self.messageHistoryTable.getMessage(index) else {
+                return message
+            }
+            return PingoStoreHook.merged(self.renderIntermediateMessage(stored), message, mediaBox: self.mediaBox)
+        }
+""", 1),
+
+    # --- Stories without the author's ban. Sharing stays as it was: the server refuses it.
+    (STORY + "StoryItemContentComponent.swift", "aptureProtected: component.item.isForwardingDisabled,", "aptureProtected: component.item.pingoIsCaptureProtected,", 4),
+    (STORY + "StoryItemSetContainerComponent.swift", "                    } else if !component.slice.item.storyItem.isForwardingDisabled {\n                        let saveText", "                    } else if !component.slice.item.storyItem.pingoIsCaptureProtected {\n                        let saveText", 1),
+    (PROFILE + "PeerInfoVisualMediaPaneNode/Sources/PeerInfoStoryPaneNode.swift", "if let item = item as? VisualMediaItem, item.story.isForwardingDisabled {", "if let item = item as? VisualMediaItem, item.story.pingoIsCaptureProtected {", 1),
+
+    # --- Protected chats: screenshots, copying and saving. Forwarding asks for the real flag, because the server
+    # refuses to forward from there whatever the app shows.
+    (CORE + "Utils/MessageUtils.swift", "    func isCopyProtected() -> Bool {\n", """    func isCopyProtected() -> Bool {
+        return self.isForwardProtected() && !PingoRestrictions.allowsProtected(self.id.peerId)
+    }
+
+    func isForwardProtected() -> Bool {
+""", 1),
+    (CORE + "Utils/PeerUtils.swift", "    var isCopyProtectionEnabled: Bool {\n", """    var isCopyProtectionEnabled: Bool {
+        return self.isForwardProtectionEnabled && !PingoRestrictions.allowsProtected(self.id)
+    }
+
+    var isForwardProtectionEnabled: Bool {
+""", 1),
+    (REPLAY, "let peer = transaction.getPeer(message.id.peerId), peer.isCopyProtectionEnabled {", "let peer = transaction.getPeer(message.id.peerId), peer.isForwardProtectionEnabled {", 1),
+    (CONTENT, "copyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)\n", "copyProtectionEnabled = cachedUserData.pingoIsCopyProtected\n", 1),
+    (CONTENT, "myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled)\n", "myCopyProtectionEnabled = cachedUserData.flags.contains(.myCopyProtectionEnabled) && cachedUserData.pingoIsCopyProtected\n", 1),
+    ("submodules/TelegramUI/Sources/ChatHistoryListNode.swift", "isCopyProtectionEnabled = cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)\n", "isCopyProtectionEnabled = cachedUserData.pingoIsCopyProtected\n", 1),
+    ("submodules/TelegramUI/Sources/StoreDownloadedMedia.swift", "cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {", "cachedUserData.pingoIsCopyProtected {", 1),
+    ("submodules/TelegramUI/Sources/StoreDownloadedMedia.swift", "if channel.flags.contains(.copyProtectionEnabled) {", "if channel.isCopyProtectionEnabled {", 1),
+    ("submodules/GalleryUI/Sources/GalleryController.swift", "return (message, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled))", "return (message, cachedUserData.pingoIsCopyProtected)", 1),
+    (ACTIONS, "if !isForwardingDisabled && !isCopyProtected && !replacementMessage.containsSecretMedia", "if !isForwardingDisabled && !replacementMessage.isForwardProtected() && !replacementMessage.containsSecretMedia", 1),
+    (ACTIONS, "                if message.isCopyProtected() || message.containsSecretMedia {\n                    isCopyProtected = true\n", "                if message.isForwardProtected() || message.containsSecretMedia {\n                    isCopyProtected = true\n", 1),
+    (ACTIONS, "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected {\n", "        if data.messageActions.options.contains(.forward) {\n            if !isCopyProtected && !data.messageActions.isCopyProtected && !message.isForwardProtected() {\n", 1),
+    (ACTIONS, "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.isCopyProtected() {", "if message.id.peerId.namespace != Namespaces.Peer.SecretChat && !message.isForwardProtected() {", 1),
+    (ACTIONS, "if !isAction && !message.isCopyProtected() && !isShareProtected {", "if !isAction && !message.isForwardProtected() && !isShareProtected {", 1),
+    (ACTIONS, "!message.id.peerId.isReplies && !message.isCopyProtected() && !isShareProtected {", "!message.id.peerId.isReplies && !message.isForwardProtected() && !isShareProtected {", 1),
+    ("submodules/TelegramUI/Sources/Chat/ChatMessageActionOptions.swift", "            if message.isCopyProtected() {\n                canReplyInAnotherChat = false\n", "            if message.isForwardProtected() {\n                canReplyInAnotherChat = false\n", 1),
+    ("submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreenSendCoordinator.swift", "if message.isCopyProtected() { return true }", "if message.isForwardProtected() { return true }", 1),
+    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "item.message.isCopyProtected() || item.message.containsSecretMedia) {", "item.message.isForwardProtected() || item.message.containsSecretMedia) {", 1),
+    (ITEMS + "ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift", "item.message.isCopyProtected() {", "item.message.isForwardProtected() {", 1),
+    (ITEMS + "ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift", "item.message.isCopyProtected() {", "item.message.isForwardProtected() {", 1),
+    (ITEMS + "ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift", "item.message.isCopyProtected() || item.message.containsSecretMedia {", "item.message.isForwardProtected() || item.message.containsSecretMedia {", 1),
+    (CHAT_SEARCH, "!message._asMessage().isCopyProtected()", "!message._asMessage().isForwardProtected()", 1),
+    (CHAT_SEARCH, "peer.isCopyProtectionEnabled {", "peer.isForwardProtectionEnabled {", 1),
+    (OLD + "PeerInfoScreen.swift", "message.isCopyProtected() || isCopyProtected", "message.isForwardProtected() || isCopyProtected", 2),
+    (NEW + "Actions/ProfileMessageActions.swift", "rawMessage.isCopyProtected()", "rawMessage.isForwardProtected()", 1),
+    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", """public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
+""", """public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
+    return peerInfoIsProtected(data: data, sharedMediaFromForumTopic: sharedMediaFromForumTopic, forForwarding: false)
+}
+
+/// The real protection, whatever PingoGram allows on this device: the server refuses to forward from such a chat.
+public func peerInfoIsForwardProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
+    return peerInfoIsProtected(data: data, sharedMediaFromForumTopic: sharedMediaFromForumTopic, forForwarding: true)
+}
+
+private func peerInfoIsProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?, forForwarding: Bool) -> Bool {
+""", 1),
+    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "        return data.sharedMediaPeer?.isCopyProtectionEnabled ?? false\n", "        return (forForwarding ? data.sharedMediaPeer?._asPeer().isForwardProtectionEnabled : data.sharedMediaPeer?.isCopyProtectionEnabled) ?? false\n", 1),
+    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "    if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled) {\n", "    if let cachedUserData = data.cachedData as? CachedUserData, forForwarding ? (cachedUserData.flags.contains(.copyProtectionEnabled) || cachedUserData.flags.contains(.myCopyProtectionEnabled)) : cachedUserData.pingoIsCopyProtected {\n", 1),
+    (PROFILE + "PeerInfoData/Sources/PeerInfoData.swift", "    } else if let peer = data.peer, peer.isCopyProtectionEnabled {\n", "    } else if let peer = data.peer, forForwarding ? peer._asPeer().isForwardProtectionEnabled : peer.isCopyProtectionEnabled {\n", 1),
+    (OLD + "PeerInfoScreen.swift", "isCopyProtected = peerInfoIsCopyProtected(", "isCopyProtected = peerInfoIsForwardProtected(", 2),
+    (NEW + "Actions/ProfileMessageActions.swift", "isScreenCopyProtected = peerInfoIsCopyProtected(", "isScreenCopyProtected = peerInfoIsForwardProtected(", 1),
 
     # --- The badge behind the camera cutout
     (APP, "            presentationDataPromise.set(sharedContext.presentationData)\n",
