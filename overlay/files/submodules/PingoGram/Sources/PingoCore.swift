@@ -178,11 +178,15 @@ public final class PingoCore: @unchecked Sendable {
         let isDue = self.isSaveDue
         self.saveLock.unlock()
         if isDue {
+            #if os(iOS)
             ProcessInfo.processInfo.performExpiringActivity(withReason: "PingoGram settings") { isExpired in
                 if !isExpired {
                     self.saveQueue.sync { self.saveIfDue() }
                 }
             }
+            #else
+            self.saveQueue.sync { self.saveIfDue() }
+            #endif
         }
     }
 
