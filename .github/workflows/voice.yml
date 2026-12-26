@@ -1,0 +1,26 @@
+name: Check the voices
+
+on:
+  push:
+    paths: ["voice/**", ".github/workflows/voice.yml"]
+
+permissions:
+  contents: read
+
+concurrency: voice
+
+jobs:
+  check:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install -q coremltools numpy
+          "$RUNNER_TEMP/v/bin/python" voice/check.py
+          mkdir "$RUNNER_TEMP/out"
+          for name in PingoVoice PingoVoiceId; do xcrun coremlcompiler compile "voice/$name.mlpackage" "$RUNNER_TEMP/out"; done
+          ls -R "$RUNNER_TEMP/out"
