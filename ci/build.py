@@ -7,9 +7,11 @@ Usage: build.py <source> <cache-folder> <output-folder> <build-number> <minutes>
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import sys
+import threading
 
 from signing import BUNDLE_ID, TEAM_ID
 
@@ -19,6 +21,42 @@ def report(state):
     if "GITHUB_OUTPUT" in os.environ:
         with open(os.environ["GITHUB_OUTPUT"], "a") as file:
             file.write(f"state={state}\n")
+
+
+ERROR = re.compile(r"(^|[\s:])(fatal )?error: |^ERROR: |^Undefined symbols|^ld: |^duplicate symbol|No space left", re.IGNORECASE)
+
+
+class Log(threading.Thread):
+    """Passes the build's output on and remembers what went wrong."""
+
+    def __init__(self, stream):
+        super().__init__(daemon=True)
+        self.stream, self.errors, self.last, self.more = stream, {}, [], 0
+
+    def run(self):
+        for raw in self.stream:
+            line = raw.decode("utf-8", "replace").rstrip()
+            print(line, flush=True)
+            self.last = (self.last + [line])[-40:]
+            found = ERROR.search(line)
+            if found:
+                self.more = 8 if line.startswith(("Undefined", "duplicate")) else 2
+            if (found or self.more > 0) and line.strip():
+                self.errors.setdefault(line[:600])
+            if not found:
+                self.more -= 1
+
+    def show(self, secrets):
+        """As annotations: unlike the log, they can be read without signing in to GitHub."""
+        pages = [""]
+        for line in self.errors or dict.fromkeys(self.last):
+            for secret in secrets:
+                line = line.replace(secret, "***")
+            if len(pages[-1]) + len(line) > 3500:
+                pages.append("")
+            pages[-1] += line + "\n"
+        for page in pages[:9]:
+            print("::error::" + page.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
 
 
 def main():
@@ -40,7 +78,11 @@ def main():
         "--bazelUserRoot=/private/var/tmp/_bazel_pingogram", f"--cacheDir={cache}",
         "build", f"--configurationPath={configuration}", f"--codesigningInformationPath={output / 'signing'}",
         "--configuration=release_arm64", f"--buildNumber={number}", f"--outputBuildArtifactsPath={output / 'telegram'}",
-    ], cwd=source, start_new_session=True)
+        # One run shows every broken file, not only the first.
+        "--continueOnError",
+    ], cwd=source, start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    log = Log(process.stdout)
+    log.start()
     try:
         code = process.wait(timeout=minutes * 60)
     except subprocess.TimeoutExpired:
@@ -54,6 +96,9 @@ def main():
         return
     finally:
         configuration.unlink()
+    log.join(timeout=30)
+    if code != 0:
+        log.show([api_hash, api_id])
     report("done" if code == 0 else "failed")
     sys.exit(code)
 
