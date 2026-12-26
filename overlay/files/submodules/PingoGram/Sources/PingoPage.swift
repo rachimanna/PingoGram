@@ -127,6 +127,7 @@ public final class PingoSettingsPage: PingoPage {
         case filterWords
         case replies
         case icon
+        case badge
         case sessions
         case deletedMedia
     }
@@ -174,7 +175,7 @@ public final class PingoSettingsPage: PingoPage {
     override func reload(animated: Bool) {
         let core = self.core, words = core.filterRules.count
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
-        let models: [[PingoRow]] = [
+        var models: [[PingoRow]] = [
             [
                 PingoRow(title: "Удалённые сообщения", subtitle: "Остаются в чате под снегом", trailing: .toggle(core.isOn(.keepDeleted))),
                 PingoRow(title: "Фото и видео удалённых", subtitle: "Чистка кэша их не трогает", trailing: .link(self.deletedMedia ?? ""), opens: true),
@@ -197,6 +198,9 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Защита контента", subtitle: "Копирование и скриншоты в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
             ],
         ]
+        if PingoBadgeView.hasPlace {
+            models[2].append(PingoRow(title: "Плашка на скриншотах", trailing: .link(PingoBadge.current.title), opens: true))
+        }
         for heading in self.headings {
             heading.apply(style: self.style)
         }
@@ -217,6 +221,8 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.filterWords)
         case (0, 3):
             self.open?(.replies)
+        case (2, 4):
+            self.open?(.badge)
         case (1, _):
             self.open?(.sessions)
         default:

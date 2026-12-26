@@ -23,6 +23,7 @@ private final class PingoScreen: ViewController {
         case settings
         case list(PingoListPage.Kind)
         case icon
+        case badge
         case sessions(PingoSessions.Kind)
     }
 
@@ -79,6 +80,8 @@ private final class PingoScreen: ViewController {
                         kind = .list(.replies)
                     case .icon:
                         kind = .icon
+                    case .badge:
+                        kind = .badge
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -97,6 +100,8 @@ private final class PingoScreen: ViewController {
                 page = PingoListPage(core: core, kind: kind, isDark: self.isDark)
             case .icon:
                 page = PingoIconPage(isDark: self.isDark)
+            case .badge:
+                page = PingoBadgePage(isDark: self.isDark)
             case let .sessions(kind):
                 let sections = PingoSectionsPage(title: kind.title, isDark: self.isDark)
                 self.sessions = PingoSessions(context: self.context, kind: kind, page: sections, push: { [weak self] kind in

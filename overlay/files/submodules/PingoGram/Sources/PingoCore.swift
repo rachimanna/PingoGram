@@ -151,10 +151,11 @@ public final class PingoCore: @unchecked Sendable {
         self.save()
     }
 
-    public var icon: UInt32 {
-        get { return pingo_icon_get(self.handle) }
+    /// The badge behind the camera cutout, a `PingoBadge`.
+    public var badge: UInt32 {
+        get { return pingo_badge_get(self.handle) }
         set {
-            pingo_icon_set(self.handle, newValue)
+            pingo_badge_set(self.handle, newValue)
             self.save()
         }
     }

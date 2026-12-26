@@ -36,7 +36,8 @@ pub struct State {
     pub ignore_protected: bool,
     /// Pingo on the message field was turned off. The other way round from the rest: files written before him show him.
     pub chat_pet_off: bool,
-    pub icon: u32,
+    /// Which badge waits behind the camera cutout. The app knows what the numbers mean.
+    pub badge: u32,
     pub filter: WordFilter,
     pub replies: QuickReplies,
     pub deleted: DeletedLog,

@@ -80,9 +80,9 @@ pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool)
     unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, 8 => s.chat_pet_off = !on, _ => {} }) }
 }
 #[no_mangle]
-pub unsafe extern "C" fn pingo_icon_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.icon) } }
+pub unsafe extern "C" fn pingo_badge_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.badge) } }
 #[no_mangle]
-pub unsafe extern "C" fn pingo_icon_set(h: *const Pingo, icon: u32) { unsafe { with(h, (), |s| s.icon = icon) } }
+pub unsafe extern "C" fn pingo_badge_set(h: *const Pingo, badge: u32) { unsafe { with(h, (), |s| s.badge = badge) } }
 
 #[no_mangle]
 pub unsafe extern "C" fn pingo_filter_add(h: *const Pingo, p: *const u8, len: usize) -> bool {
