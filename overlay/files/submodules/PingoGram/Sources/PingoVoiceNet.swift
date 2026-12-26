@@ -169,7 +169,7 @@ class PingoVoiceWorker {
 
 /// The same arrays serve every job, so talking for an hour takes no more memory than a word.
 @available(iOS 16.0, macOS 13.0, *)
-private final class PingoVoiceNetworks: PingoVoiceWorker {
+final class PingoVoiceNetworks: PingoVoiceWorker {
     private let drawing: MLModel
     private let listening: MLModel
     private var drawingInput: MLDictionaryFeatureProvider?

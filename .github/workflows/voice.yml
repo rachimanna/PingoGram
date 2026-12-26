@@ -37,14 +37,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           for name in PingoVoice PingoVoiceId; do xcrun coremlcompiler compile "voice/$name.mlpackage" "$RUNNER_TEMP/out"; done
+          cp voice/mac/check.bin "$RUNNER_TEMP/out/"
           cargo rustc --manifest-path core/Cargo.toml --release --lib --crate-type staticlib
           swiftc -O -module-name PingoGram -o "$RUNNER_TEMP/voices" -I "$RUNNER_TEMP/m/core" \
-            "$SOURCES"/{PingoCore,PingoVault,PingoVoice,PingoVoiceNet,PingoVoiceVideo}.swift voice/mac/main.swift core/target/release/libpingo_core.a
+            "$SOURCES"/{PingoCore,PingoVoice,PingoVoiceNet,PingoVoiceVideo}.swift voice/mac/main.swift core/target/release/libpingo_core.a
           "$RUNNER_TEMP/voices" "$RUNNER_TEMP/out"
-
-      - name: The networks draw what they should
-        if: always()
-        run: |
-          python3 -m venv "$RUNNER_TEMP/v"
-          "$RUNNER_TEMP/v/bin/pip" install -q coremltools numpy
-          "$RUNNER_TEMP/v/bin/python" voice/check.py

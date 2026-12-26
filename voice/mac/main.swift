@@ -25,6 +25,28 @@ let sound: [Int16] = (0 ..< Int(rate * 8)).map { i in
 }
 func loudness(_ x: ArraySlice<Int16>) -> Double { return sqrt(x.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(max(1, x.count))) }
 
+// The networks against what the original ones gave for the same numbers.
+do {
+    let known = try! Data(contentsOf: folder.appendingPathComponent("check.bin")).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    var place = 0
+    func take(_ count: Int) -> ArraySlice<Float> { defer { place += count }; return known[place ..< place + count] }
+    func fill(_ to: UnsafeMutablePointer<Float>, _ count: Int) { for (i, v) in take(count).enumerated() { to[i] = v } }
+    func alike(_ a: UnsafePointer<Float>, _ b: ArraySlice<Float>) -> Float {
+        var ab: Float = 0, aa: Float = 0, bb: Float = 0
+        for (i, v) in b.enumerated() { ab += a[i] * v; aa += a[i] * a[i]; bb += v * v }
+        return ab / sqrt(aa * bb)
+    }
+    let begun = Date()
+    guard let networks = PingoVoiceNetworks(folder: folder) else { print("::error::the networks did not load"); exit(1) }
+    print("::notice::loading \(Date().timeIntervalSince(begun)) s, one job \(networks.time() * 1000) ms")
+    fill(networks.spectrum, 513 * 48); fill(networks.noise, 192 * 48); fill(networks.mine, 256); fill(networks.wants, 256)
+    let wave = take(6144)
+    fill(networks.heard, 513 * 172)
+    let who = take(256)
+    networks.draw { made in let a = made.map { alike($0, wave) } ?? 0; check(a > 0.9, "voice network is alike \(a)") }
+    networks.listen { made in let a = made.map { alike($0, who) } ?? 0; check(a > 0.95, "listening network is alike \(a)") }
+}
+
 let begun = Date()
 let hasNetwork = PingoVoiceNet.shared.load()
 print("::notice::networks: \(hasNetwork), \(Date().timeIntervalSince(begun)) s")
@@ -88,3 +110,9 @@ let isDone = PingoVoiceVideo.convert(from, to: to)
 let spent = Date().timeIntervalSince(started)
 let result = AVURLAsset(url: to)
 check(isDone && result.tracks.count == 2 && abs(CMTimeGetSeconds(result.duration) - 8) < 0.2, "round video: \(CMTimeGetSeconds(result.duration)) s, \(spent) s of work")
+
+/// The Keychain has no place in a test.
+enum PingoVault {
+    static func settings() -> Data? { return nil }
+    static func save(settings: Data) -> Bool { return true }
+}
