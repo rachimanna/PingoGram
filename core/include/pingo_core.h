@@ -21,6 +21,8 @@ uint32_t pingo_badge_get(const Pingo *h);
 void pingo_badge_set(const Pingo *h, uint32_t badge);
 uint32_t pingo_level_get(const Pingo *h);
 void pingo_level_set(const Pingo *h, uint32_t level);
+uint32_t pingo_seal_get(const Pingo *h);
+void pingo_seal_set(const Pingo *h, uint32_t seal);
 bool pingo_filter_add(const Pingo *h, const uint8_t *text, size_t len);
 bool pingo_filter_remove(const Pingo *h, size_t index);
 size_t pingo_filter_count(const Pingo *h);

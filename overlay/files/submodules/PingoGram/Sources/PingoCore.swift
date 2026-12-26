@@ -13,6 +13,7 @@ public final class PingoCore: @unchecked Sendable {
         case keepStories = 6
         case ignoreProtected = 7
         case chatPet = 8
+        case verification = 9
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {
@@ -165,6 +166,15 @@ public final class PingoCore: @unchecked Sendable {
         get { return Int(pingo_level_get(self.handle)) }
         set {
             pingo_level_set(self.handle, UInt32(clamping: newValue))
+            self.save()
+        }
+    }
+
+    /// Whose verification mark the user's own profile shows, a `PingoSeal`.
+    var seal: UInt32 {
+        get { return pingo_seal_get(self.handle) }
+        set {
+            pingo_seal_set(self.handle, newValue)
             self.save()
         }
     }

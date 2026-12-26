@@ -46,7 +46,7 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
     t.set(Tab::Calls, false); assert!(t.is_hidden(Tab::Contacts) && !t.is_hidden(Tab::Calls));
 }
 fn sample() -> State {
-    let mut s = State { keep_deleted: true, lock_on: true, chat_snow: true, session_copies: true, chat_pet_off: true, badge: 2, level: 9999, ..Default::default() };
+    let mut s = State { keep_deleted: true, lock_on: true, chat_snow: true, session_copies: true, chat_pet_off: true, badge: 2, level: 9999, verified: true, seal: 5, ..Default::default() };
     s.filter.add("казино*"); s.filter.add("🎰"); s.replies.add("Перезвоню 👍\nпозже"); s.lock.set(-100123, true); s.tabs.set(Tab::Calls, true);
     for i in 0..50 { s.deleted.mark(Key { peer: 5 << 33, space: 0, id: i }, 1_766_000_000 + i); } s
 }
@@ -76,8 +76,8 @@ fn sample() -> State {
     let old = State { badge: 3, ..Default::default() }; assert_eq!(&encode(&old)[12..16], &3u32.to_le_bytes()); assert_eq!(decode(&encode(&old)).unwrap().level, 0);
     let path = std::env::temp_dir().join(format!("pingo-level-{}", std::process::id())); let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
     unsafe {
-        let h = pingo_open(c.as_ptr(), std::ptr::null_mut()); pingo_badge_set(h, 3); pingo_level_set(h, 50); assert!(pingo_level_get(h) == 50 && pingo_save(h)); pingo_close(h);
-        let h = pingo_open(c.as_ptr(), std::ptr::null_mut()); assert!(pingo_level_get(h) == 50 && pingo_badge_get(h) == 3);
+        let h = pingo_open(c.as_ptr(), std::ptr::null_mut()); pingo_badge_set(h, 3); pingo_level_set(h, 50); pingo_seal_set(h, 2); pingo_switch_set(h, 9, true); assert!(pingo_level_get(h) == 50 && pingo_save(h)); pingo_close(h);
+        let h = pingo_open(c.as_ptr(), std::ptr::null_mut()); assert!(pingo_level_get(h) == 50 && pingo_badge_get(h) == 3 && pingo_seal_get(h) == 2 && pingo_switch_get(h, 9) && !pingo_switch_get(h, 0));
         pingo_level_set(h, u32::MAX); assert_eq!(pingo_level_get(h), 9999); pingo_close(h); let _ = std::fs::remove_file(path);
     }
 }

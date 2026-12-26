@@ -129,6 +129,7 @@ public final class PingoSettingsPage: PingoPage {
         case icon
         case badge
         case level
+        case seal
         case sessions
         case deletedMedia
     }
@@ -193,6 +194,7 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
                 PingoRow(title: "Уровень профиля", trailing: .link(core.level == 0 ? "Настоящий" : "\(core.level)"), opens: true),
+                PingoRow(title: "Верификация", trailing: .link(PingoSeal.shown?.title ?? "Выключена"), opens: true),
             ],
             [
                 PingoRow(title: "Одноразовые медиа", subtitle: "Остаются у вас после просмотра", trailing: .toggle(core.isOn(.keepOneshot))),
@@ -226,6 +228,8 @@ public final class PingoSettingsPage: PingoPage {
         case (2, 4):
             self.open?(.level)
         case (2, 5):
+            self.open?(.seal)
+        case (2, 6):
             self.open?(.badge)
         case (1, _):
             self.open?(.sessions)

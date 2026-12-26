@@ -145,9 +145,11 @@ EDITS = [
 
         // Left of the name, before a verifier's icon. Saved Messages is the user's own peer too, but not a profile.
         let isPingoOwn = peer?.id == self.context.account.peerId
-        let showsPingo = (!isPingoOwn || self.isSettings || self.isMyProfile) && pingoIsUsed(by: peer, about: (cachedData as? CachedUserData)?.about)
-        self.pingoBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: !isPingoOwn && !self.isAvatarExpanded)
-        self.pingoExpandedBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: false)
+        let isPingoOwnProfile = isPingoOwn && (self.isSettings || self.isMyProfile)
+        let pingoSeal = isPingoOwnProfile ? PingoSeal.shown : nil
+        let showsPingo = pingoSeal != nil || (!isPingoOwn || isPingoOwnProfile) && pingoIsUsed(by: peer, about: (cachedData as? CachedUserData)?.about)
+        self.pingoBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: !isPingoOwn && !self.isAvatarExpanded, seal: pingoSeal, sealColor: navigationContentsAccentColor)
+        self.pingoExpandedBadge.update(color: navigationContentsPrimaryColor, isShown: showsPingo, showsHint: false, seal: pingoSeal, sealColor: navigationContentsAccentColor)
         if showsPingo, case let .user(user) = peer {
             let room = PingoProfileBadge.size.width + PingoProfileBadge.gap
             var pingoX = -room
@@ -197,7 +199,7 @@ EDITS = [
     (NEW + "ProfileSnapshotAdapter.swift", "import PeerInfoPaneNode\n", "import PeerInfoPaneNode\nimport PingoGram\nimport PingoGramUI\n", 1),
     (NEW + "ProfileSnapshotAdapter.swift", "            about: cachedUserData?.about,\n", "            about: PingoMark.visible(cachedUserData?.about),\n", 1),
     (NEW + "ProfileSnapshotAdapter.swift", "canTranslateBio: cachedUserData?.about.flatMap {", "canTranslateBio: PingoMark.visible(cachedUserData?.about).flatMap {", 1),
-    (NEW + "ProfileSnapshotAdapter.swift", "        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", "        self.hasPingo = pingoIsUsed(by: peer, about: cachedUserData?.about)\n        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", "        self.hasPingo = pingoIsUsed(by: peer, about: cachedUserData?.about) || (isMyProfile && PingoSeal.shown != nil)\n        self.hasCommunity = data.linkedCommunityData != nil\n        self.firstName = user.firstName", 1),
     (NEW + "ProfileEditSession.swift", "import ProfileModel\n", "import ProfileModel\nimport PingoGram\n", 1),
     (NEW + "ProfileEditSession.swift", "        self.about = about ?? \"\"\n        self.group = nil\n        self.myProfile = MyProfileForm(originalAbout: about ?? \"\",", "        let about = PingoMark.visible(about) ?? \"\"\n        self.about = about\n        self.group = nil\n        self.myProfile = MyProfileForm(originalAbout: about,", 1),
     (NEW + "ProfileEditSession.swift", "accountData.updateAbout(about: self.about)", "accountData.updateAbout(about: PingoMark.adding(to: self.about, limit: Int(context.userLimits.maxAboutLength)))", 1),
@@ -209,7 +211,7 @@ EDITS = [
     (NEW + "ProfileHeaderView.swift", "        let left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0\n",
      "        var left: CGFloat = snapshot.verificationIconFileId != nil ? ProfileHeaderView.emojiStatusBadgeSize + 4.0 : 0.0\n        if snapshot.hasPingo {\n            left += PingoProfileBadge.size.width + PingoProfileBadge.gap\n        }\n", 1),
     (NEW + "ProfileHeaderView.swift", "        // The credibility mark, after the emoji status (or 6 pt after the last line).\n", """        let pingoWasHidden = self.pingoBadge.isHidden
-        self.pingoBadge.update(color: colors.name, isShown: snapshot.hasPingo, showsHint: !snapshot.isMyProfile)
+        self.pingoBadge.update(color: colors.name, isShown: snapshot.hasPingo, showsHint: !snapshot.isMyProfile, seal: snapshot.isMyProfile ? PingoSeal.shown : nil, sealColor: colors.premiumBadge)
         if snapshot.hasPingo {
             if self.pingoBadge.superview == nil {
                 self.addSubview(self.pingoBadge)
@@ -241,12 +243,12 @@ EDITS = [
             let starRating: TelegramStarRating
 """, 1),
     (OLD + "PeerInfoScreen.swift", "    override public func viewDidAppear(_ animated: Bool) {\n        super.viewDidAppear(animated)\n",
-     """    private var pingoShownLevel = PingoCore.shared?.level
+     """    private var pingoShownLook = PingoSeal.profileLook
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if self.pingoShownLevel != PingoCore.shared?.level {
-            self.pingoShownLevel = PingoCore.shared?.level
+        if self.pingoShownLook != PingoSeal.profileLook {
+            self.pingoShownLook = PingoSeal.profileLook
             if let (layout, navigationHeight) = self.validLayout {
                 self.controllerNode.containerLayoutUpdated(layout: layout, navigationHeight: navigationHeight, transition: .immediate)
             }
@@ -267,12 +269,52 @@ EDITS = [
         guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
 """, 1),
     (NEW + "Settings/SettingsScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),
-    (NEW + "Settings/SettingsScreenComponent.swift", "            self.core.host = self\n            self.core.install(in: self)\n", "            self.core.host = self\n            self.core.install(in: self)\n            NotificationCenter.default.addObserver(self, selector: #selector(self.pingoUpdateLevel), name: pingoLevelChanged, object: nil)\n", 1),
+    (NEW + "Settings/SettingsScreenComponent.swift", "            self.core.host = self\n            self.core.install(in: self)\n", "            self.core.host = self\n            self.core.install(in: self)\n            NotificationCenter.default.addObserver(self, selector: #selector(self.pingoUpdateLevel), name: pingoOwnProfileChanged, object: nil)\n", 1),
     (NEW + "Settings/SettingsScreenComponent.swift", "        deinit {\n", """        @objc private func pingoUpdateLevel() {
             self.state?.updated(transition: .immediate)
         }
 
         deinit {
+""", 1),
+    # --- The verification mark the user chose for their own profile: the line under it
+    (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "import TelegramCore\n", "import TelegramCore\nimport PingoGram\n", 1),
+    (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "        case managedBot\n", "        case managedBot\n        case pingo(PingoSeal)\n", 1),
+    (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "ManagedBotInlineTextIcon\")?.withRenderingMode(.alwaysTemplate)\n", "ManagedBotInlineTextIcon\")?.withRenderingMode(.alwaysTemplate)\n                case let .pingo(seal):\n                    iconView.image = seal.image(size: 15.0)\n", 1),
+    (OLD + "PeerInfoProfileItems.swift", "                if let verification = (data.cachedData as? CachedUserData)?.verification {\n",
+     """                if isMyProfile, user.id == context.account.peerId, let seal = PingoSeal.shown, let note = seal.note {
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemVerification, icon: .pingo(seal), text: note))
+                } else if let verification = (data.cachedData as? CachedUserData)?.verification {
+""", 1),
+    (NEW + "ProfileSnapshotAdapter.swift", "        self.hasVerification = cachedUserData?.verification != nil\n", "        self.hasVerification = cachedUserData?.verification != nil || (isMyProfile && PingoSeal.shown?.note != nil)\n", 1),
+    (NEW + "ProfileScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),
+    (NEW + "ProfileScreenComponent.swift", "                        footer = ProfileScreenComponent.peerVerification(component.data?.cachedData).flatMap { .verification($0) }\n",
+     """                        let pingoVerification = self.snapshot?.isMyProfile == true ? pingoChosenVerification(peerId: component.peerId) : nil
+                        footer = (pingoVerification ?? ProfileScreenComponent.peerVerification(component.data?.cachedData)).flatMap { .verification($0) }
+""", 1),
+    (NEW + "ProfileVerificationFooterView.swift", "import MultilineTextWithEntitiesComponent\n", "import MultilineTextWithEntitiesComponent\nimport PingoGram\nimport PingoGramUI\n", 1),
+    (NEW + "ProfileVerificationFooterView.swift", "    private let text = ComponentView<Empty>()\n", "    private let text = ComponentView<Empty>()\n    private var pingoSealView: UIImageView?\n", 1),
+    # The app's own picture stands over two wide spaces instead of an emoji from the server.
+    (NEW + "ProfileVerificationFooterView.swift", "        let prefix = \"  \"\n", "        let pingoSeal = verification.iconFileId == pingoSealFileId ? PingoSeal.shown : nil\n        let prefix = pingoSeal == nil ? \"  \" : \"\\u{2003}\\u{2002}\"\n", 1),
+    (NEW + "ProfileVerificationFooterView.swift", "        attributed.addAttribute(ChatTextInputAttributes.customEmoji,", "        if pingoSeal == nil {\n            attributed.addAttribute(ChatTextInputAttributes.customEmoji,", 1),
+    (NEW + "ProfileVerificationFooterView.swift", "file: nil), range: NSRange(location: 0, length: 1))\n\n        let inset = ProfileInfoCardView.horizontalInset\n",
+     """file: nil), range: NSRange(location: 0, length: 1))
+        }
+
+        let inset = ProfileInfoCardView.horizontalInset
+        if let pingoSeal {
+            let view = self.pingoSealView ?? UIImageView()
+            if view.superview == nil {
+                self.pingoSealView = view
+                self.addSubview(view)
+            }
+            let side = floor(fontSize * 1.25)
+            view.image = pingoSeal.image(size: side)
+            view.tintColor = color
+            view.frame = CGRect(x: inset, y: ProfileVerificationFooterView.verticalInset + floor((font.lineHeight - side) / 2.0), width: side, height: side)
+        } else if let view = self.pingoSealView {
+            self.pingoSealView = nil
+            view.removeFromSuperview()
+        }
 """, 1),
     # Telegram draws up to three digits; a fourth has to be smaller.
     (PROFILE + "PeerInfoRatingComponent/Sources/PeerInfoRatingComponent.swift", "                titleScale = 0.8\n            } else {\n                titleScale = 0.6\n            }\n", "                titleScale = 0.8\n            } else {\n                titleScale = level < 1000 ? 0.6 : 0.45\n            }\n", 1),
@@ -690,9 +732,12 @@ EDITS = [
     (APP, "        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", "        pingoRestoreAccounts(accountManager: accountManager)\n        self.accountManagerState = extractAccountManagerState(records: accountManager._internalAccountRecordsSync())\n", 1),
 
     # --- One-time media: see PingoStoreHook
+    (POSTBOX, "    private let tempDir: TempBoxDirectory?\n    \n    private let ipc", "    private let tempDir: TempBoxDirectory?\n    fileprivate var pingoMediaBox: MediaBox?\n    \n    private let ipc", 1),
+    (POSTBOX, "        let isInTransaction = self.isInTransaction\n        \n        self.impl = ", "        let isInTransaction = self.isInTransaction\n        let pingoMediaBox = self.mediaBox\n        \n        self.impl = ", 1),
+    (POSTBOX, "                isInTransaction: isInTransaction\n            )\n            return impl\n", "                isInTransaction: isInTransaction\n            )\n            impl.pingoMediaBox = pingoMediaBox\n            return impl\n", 1),
     (POSTBOX, """            if case let .update(updatedMessage) = update(message) {
                 self.messageHistoryTable.updateMessage(id, message: updatedMessage, """, """            if case let .update(requestedMessage) = update(message) {
-                let updatedMessage = PingoStoreHook.merged(message, requestedMessage, mediaBox: self.mediaBox)
+                let updatedMessage = PingoStoreHook.merged(message, requestedMessage, mediaBox: self.pingoMediaBox)
                 self.messageHistoryTable.updateMessage(id, message: updatedMessage, """, 1),
     (POSTBOX, """    fileprivate func addMessages(transaction: Transaction, messages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
 """, """    fileprivate func addMessages(transaction: Transaction, messages requestedMessages: [StoreMessage], location: AddMessagesLocation) -> [Int64: MessageId] {
@@ -700,7 +745,7 @@ EDITS = [
             guard PingoStoreHook.matters?(message) == true, case let .Id(id) = message.id, let index = self.messageHistoryIndexTable.getIndex(id), let stored = self.messageHistoryTable.getMessage(index) else {
                 return message
             }
-            return PingoStoreHook.merged(self.renderIntermediateMessage(stored), message, mediaBox: self.mediaBox)
+            return PingoStoreHook.merged(self.renderIntermediateMessage(stored), message, mediaBox: self.pingoMediaBox)
         }
 """, 1),
 

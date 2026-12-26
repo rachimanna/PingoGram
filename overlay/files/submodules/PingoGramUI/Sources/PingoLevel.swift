@@ -4,8 +4,16 @@ import Svg
 import TelegramCore
 import PingoGram
 
-/// Posted on the main thread when the user chose another level for their profile.
-public let pingoLevelChanged = Notification.Name("PingoLevelChanged")
+/// Posted on the main thread when the user chose another level or mark for their profile.
+public let pingoOwnProfileChanged = Notification.Name("PingoOwnProfileChanged")
+
+/// Stands for the chosen mark where Telegram keeps the number of a verifier's emoji.
+public let pingoSealFileId: Int64 = -1
+
+/// The chosen mark's line under the user's own profile, for this phone only; nil when there is no mark or it has no line.
+public func pingoChosenVerification(peerId: EnginePeer.Id) -> PeerVerification? {
+    return PingoSeal.shown?.note.map { PeerVerification(botId: peerId, iconFileId: pingoSealFileId, description: $0, descriptionEntities: []) }
+}
 
 /// The level the user chose for their own profile, or nil when it shows the real one. Only this phone shows it. The
 /// points are made up to suit it, for the sheet that a tap on the level opens.

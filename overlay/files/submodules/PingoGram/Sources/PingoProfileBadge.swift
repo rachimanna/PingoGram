@@ -83,6 +83,7 @@ public final class PingoProfileBadge: UIControl {
     private var hint: PingoHintView?
     private var hintColor = UIColor.black
     private var wantsHint = false, hintWasShown = false
+    private var seal: PingoSeal?
 
     override public init(frame: CGRect) {
         super.init(frame: CGRect(origin: frame.origin, size: PingoProfileBadge.size))
@@ -104,8 +105,22 @@ public final class PingoProfileBadge: UIControl {
 
     required init?(coder: NSCoder) { return nil }
 
-    /// `color` is the name's own colour. The hint appears once per opened profile.
-    public func update(color: UIColor, isShown: Bool, showsHint: Bool) {
+    /// `color` is the name's own colour. The hint appears once per opened profile. In the user's own profile a
+    /// verification mark may take the penguin's place.
+    public func update(color: UIColor, isShown: Bool, showsHint: Bool, seal: PingoSeal? = nil, sealColor: UIColor? = nil) {
+        let color = seal == nil ? color : sealColor ?? color
+        if self.seal != seal {
+            self.seal = seal
+            self.picture.image = seal?.image(size: PingoSeal.nameSize) ?? PingoProfileBadge.glyph
+            let size = self.picture.image?.size ?? .zero
+            // The mark is smaller than the penguin and stands close to the name.
+            self.picture.frame = seal == nil ? CGRect(origin: .zero, size: size) : CGRect(x: PingoProfileBadge.size.width - size.width + 1, y: (PingoProfileBadge.size.height - size.height) / 2, width: size.width, height: size.height)
+            self.starLayers.forEach { $0.isHidden = seal != nil }
+            self.isUserInteractionEnabled = seal == nil
+            self.accessibilityTraits = seal == nil ? .button : .image
+            self.accessibilityLabel = seal.map { $0.note ?? "Верифицирован" } ?? "Пользуется PingoGram"
+            self.refresh()
+        }
         if self.picture.tintColor != color || self.starLayers[0].contents == nil {
             self.picture.tintColor = color
             self.hintColor = color
@@ -129,7 +144,7 @@ public final class PingoProfileBadge: UIControl {
     }
 
     private func refresh() {
-        guard self.window != nil, !self.isHidden else {
+        guard self.window != nil, !self.isHidden, self.seal == nil else {
             self.starLayers.forEach { $0.removeAnimation(forKey: "twinkle") }
             return
         }

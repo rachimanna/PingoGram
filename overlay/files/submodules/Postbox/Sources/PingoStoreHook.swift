@@ -8,8 +8,8 @@ public enum PingoStoreHook {
     /// The version to store, made from the stored one and the new one.
     public nonisolated(unsafe) static var merge: ((Message, StoreMessage, MediaBox) -> StoreMessage)?
 
-    static func merged(_ stored: Message, _ new: StoreMessage, mediaBox: MediaBox) -> StoreMessage {
-        guard let matters = self.matters, let merge = self.merge, matters(new) else {
+    static func merged(_ stored: Message, _ new: StoreMessage, mediaBox: MediaBox?) -> StoreMessage {
+        guard let mediaBox, let matters = self.matters, let merge = self.merge, matters(new) else {
             return new
         }
         return merge(stored, new, mediaBox)

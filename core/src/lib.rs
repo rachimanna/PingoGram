@@ -40,6 +40,10 @@ pub struct State {
     pub badge: u32,
     /// The level the user's own profile shows on this phone; 0 is the real one.
     pub level: u16,
+    /// The user's own profile shows a verification mark on this phone.
+    pub verified: bool,
+    /// Whose mark. The app knows what the numbers mean; three bits are kept.
+    pub seal: u8,
     pub filter: WordFilter,
     pub replies: QuickReplies,
     pub deleted: DeletedLog,
