@@ -15,6 +15,13 @@ public final class PingoCore: @unchecked Sendable {
         case chatPet = 8
         case verification = 9
         case voice = 10
+        case ghostOnline = 11
+        case ghostRead = 12
+        case ghostTyping = 13
+        case ghostStories = 14
+
+        /// What ghost mode hides from others.
+        public static let ghost: [Feature] = [.ghostOnline, .ghostRead, .ghostTyping, .ghostStories]
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {

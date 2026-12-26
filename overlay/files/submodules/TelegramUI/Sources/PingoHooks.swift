@@ -32,6 +32,17 @@ func pingoConnect() {
     }, isMarked: { peer, namespace, id in
         return PingoCore.shared?.deletionTime(peer: peer, space: namespace, id: id) != nil
     })
+    PingoGhost.install { trace in
+        guard let core = PingoCore.shared else {
+            return false
+        }
+        switch trace {
+        case .online: return core.isOn(.ghostOnline)
+        case .read: return core.isOn(.ghostRead)
+        case .typing: return core.isOn(.ghostTyping)
+        case .stories: return core.isOn(.ghostStories)
+        }
+    }
     PingoRestrictions.install(PingoRestrictions(keepsOneshot: { isSecretChat, isViewOnce, hasTimer, isMine in
         var facts: PingoCore.OneshotFacts = []
         if isSecretChat { facts.insert(.secretChat) }
