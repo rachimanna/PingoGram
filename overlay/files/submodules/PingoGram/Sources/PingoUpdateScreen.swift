@@ -9,7 +9,7 @@ public final class PingoUpdateScreen: UIViewController {
 
     private let card = UIView(), scene = UIView(), photo = UIImageView()
     private let ground = CAGradientLayer(), shade = CAGradientLayer(), pet = CALayer()
-    private let heading = UILabel(), scroll = UIScrollView(), edges = CAGradientLayer(), list = UIView()
+    private let heading = UILabel(), scroll = UIScrollView(), top = CAGradientLayer(), bottom = CAGradientLayer()
     private let rows: [Row]
     private let updateButton = UIButton(type: .custom), laterButton = UIButton(type: .custom)
 
@@ -43,6 +43,7 @@ public final class PingoUpdateScreen: UIViewController {
             for (label, font) in [(self.title, font), (self.text, .systemFont(ofSize: 15))] {
                 label.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: font, maximumPointSize: 28)
                 label.numberOfLines = 0
+                label.adjustsFontForContentSizeCategory = true
                 self.addSubview(label)
             }
             if kind == .added {
@@ -95,7 +96,12 @@ public final class PingoUpdateScreen: UIViewController {
             }
         }
 
-        func apply(strong: UIColor, soft: UIColor, accent: UIColor) {
+        func apply(behind: UIColor, strong: UIColor, soft: UIColor, accent: UIColor) {
+            // Nothing shows through the lines, so there is nothing to mix while they move.
+            for view in [self, self.title, self.text] {
+                view.backgroundColor = behind
+                view.isOpaque = true
+            }
             self.title.textColor = self.kind == .fixed ? soft : strong
             self.text.textColor = soft
             self.icon.tintColor = accent
@@ -107,7 +113,20 @@ public final class PingoUpdateScreen: UIViewController {
             }
         }
 
-        func layOut(width: CGFloat) -> CGFloat {
+        /// Counted once for a width: the window is laid out several times while it opens.
+        func height(width: CGFloat) -> CGFloat {
+            let size = self.traitCollection.preferredContentSizeCategory
+            if let known = self.known, known.width == width, known.size == size {
+                return known.height
+            }
+            let height = self.layOut(width: width)
+            self.known = (width, size, height)
+            return height
+        }
+
+        private var known: (width: CGFloat, size: UIContentSizeCategory, height: CGFloat)?
+
+        private func layOut(width: CGFloat) -> CGFloat {
             let left: CGFloat = self.kind == .added ? 36 : (self.kind == .fixed ? 14 : 0)
             func height(_ label: UILabel) -> CGFloat {
                 return label.text?.isEmpty == false ? ceil(label.sizeThatFits(CGSize(width: width - left, height: .greatestFiniteMagnitude)).height) : 0
@@ -161,7 +180,10 @@ public final class PingoUpdateScreen: UIViewController {
         self.view.accessibilityViewIsModal = true
         self.card.layer.cornerRadius = 28
         self.card.layer.cornerCurve = .continuous
-        self.card.clipsToBounds = true
+        // Only the photo is cut round. A cut over the whole window would be made anew for every frame of the scrolling.
+        self.scene.layer.cornerRadius = 28
+        self.scene.layer.cornerCurve = .continuous
+        self.scene.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         self.view.addSubview(self.card)
 
         self.scene.clipsToBounds = true
@@ -189,10 +211,6 @@ public final class PingoUpdateScreen: UIViewController {
         self.scroll.contentInsetAdjustmentBehavior = .never
         self.scroll.showsVerticalScrollIndicator = true
         self.rows.forEach { self.scroll.addSubview($0) }
-        // The list melts away at both ends, so it is clear that it goes on.
-        self.edges.colors = [0, 1, 1, 0].map { UIColor(white: 0, alpha: $0).cgColor }
-        self.list.layer.mask = self.edges
-        self.list.addSubview(self.scroll)
 
         self.updateButton.setTitle("Обновить", for: .normal)
         self.updateButton.setTitleColor(.white, for: .normal)
@@ -206,8 +224,13 @@ public final class PingoUpdateScreen: UIViewController {
             button.addTarget(self, action: #selector(self.down(_:)), for: [.touchDown, .touchDragEnter])
             button.addTarget(self, action: #selector(self.up(_:)), for: [.touchUpInside, .touchUpOutside, .touchCancel, .touchDragExit])
         }
-        for view in [self.scene, self.heading, self.list, self.laterButton, self.updateButton] {
+        for view in [self.scene, self.scroll, self.heading, self.laterButton, self.updateButton] {
             self.card.addSubview(view)
+        }
+        // The list melts away at both ends, so it is clear that it goes on. Two plain strips over it cost nothing, unlike
+        // a mask.
+        for edge in [self.top, self.bottom] {
+            self.card.layer.addSublayer(edge)
         }
         for name in [UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(self.lookAround), name: name, object: nil)
@@ -226,11 +249,13 @@ public final class PingoUpdateScreen: UIViewController {
         let snow = isDark ? color(0x22335a) : color(0xeef2f9), strong = isDark ? UIColor.white : color(0x0b1a33)
         self.card.backgroundColor = snow
         self.heading.textColor = strong
-        self.rows.forEach { $0.apply(strong: strong, soft: isDark ? color(0xb9c9e6) : color(0x47587a), accent: isDark ? color(0x7db8ff) : color(0x0062c4)) }
+        self.rows.forEach { $0.apply(behind: snow, strong: strong, soft: isDark ? color(0xb9c9e6) : color(0x47587a), accent: isDark ? color(0x7db8ff) : color(0x0062c4)) }
         self.laterButton.backgroundColor = isDark ? color(0x33487a) : color(0xd9e3f2)
         self.laterButton.setTitleColor(strong, for: .normal)
         self.scroll.indicatorStyle = isDark ? .white : .black
         withoutAnimation {
+            self.top.colors = [snow.cgColor, snow.withAlphaComponent(0).cgColor]
+            self.bottom.colors = [snow.withAlphaComponent(0).cgColor, snow.cgColor]
             self.ground.colors = [snow.withAlphaComponent(0).cgColor, snow.cgColor]
             let shade: UInt32 = isDark ? 0x060c1e : 0x345082
             self.shade.colors = [color(shade, isDark ? 0.55 : 0.38).cgColor, color(shade, 0).cgColor]
@@ -253,7 +278,7 @@ public final class PingoUpdateScreen: UIViewController {
         var y: CGFloat = 12
         for (i, row) in self.rows.enumerated() {
             y += i == 0 ? 0 : row.gap
-            let rowHeight = row.layOut(width: width - 40)
+            let rowHeight = row.height(width: width - 40)
             row.frame = CGRect(x: 20, y: y, width: width - 40, height: rowHeight)
             y += rowHeight
         }
@@ -264,8 +289,7 @@ public final class PingoUpdateScreen: UIViewController {
         self.place(self.card, CGRect(x: floor((bounds.width - width) / 2), y: floor(insets.top + (bounds.height - insets.top - insets.bottom - height) / 2), width: width, height: height))
         self.scene.frame = CGRect(x: 0, y: 0, width: width, height: sceneHeight)
         self.heading.frame = CGRect(x: 16, y: sceneHeight + 4, width: width - 32, height: 28)
-        self.list.frame = CGRect(x: 0, y: listTop, width: width, height: listHeight)
-        self.scroll.frame = self.list.bounds
+        self.scroll.frame = CGRect(x: 0, y: listTop, width: width, height: listHeight)
         self.scroll.contentSize = CGSize(width: width, height: y)
         self.scroll.alwaysBounceVertical = y > listHeight
         self.scroll.verticalScrollIndicatorInsets = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 2)
@@ -277,9 +301,8 @@ public final class PingoUpdateScreen: UIViewController {
         let feet = sceneHeight - 10, tall = width * 1704 / 786
         self.photo.frame = CGRect(x: 0, y: feet - 6 * dot - tall * PingoUpdateScreen.horizon, width: width, height: tall)
         withoutAnimation {
-            self.edges.frame = self.list.bounds
-            let whole = max(listHeight, 60)
-            self.edges.locations = [0, NSNumber(value: Double(14 / whole)), NSNumber(value: Double(1 - 24 / whole)), 1]
+            self.top.frame = CGRect(x: 0, y: listTop, width: width, height: 14)
+            self.bottom.frame = CGRect(x: 0, y: listTop + listHeight - 24, width: width, height: 24)
             self.ground.frame = CGRect(x: 0, y: sceneHeight - 22, width: width, height: 22)
             self.shade.frame = CGRect(x: width / 2 - 9 * dot, y: feet - 1.6 * dot, width: 20 * dot, height: 3.4 * dot)
             self.pet.bounds = CGRect(x: 0, y: 0, width: PingoUpdateScreen.cell.width * dot, height: PingoUpdateScreen.cell.height * dot)
