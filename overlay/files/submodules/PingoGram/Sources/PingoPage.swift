@@ -130,6 +130,7 @@ public final class PingoSettingsPage: PingoPage {
         case badge
         case level
         case seal
+        case voice
         case sessions
         case deletedMedia
     }
@@ -139,9 +140,9 @@ public final class PingoSettingsPage: PingoPage {
 
     private let core: PingoCore
     private let pet = PingoChatPet(isAlwaysThere: true)
-    private let cards = [PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView()]
+    private let cards = [PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView()]
     /// Above every card but the first, where Pingo is.
-    private let headings = ["Приватность", "Оформление", "Сохранение"].map { PingoPlateLabel(heading: true, $0) }
+    private let headings = ["Приватность", "Оформление", "Голос", "Сохранение"].map { PingoPlateLabel(heading: true, $0) }
     private var lockNote: String?
     /// The space photos and videos of deleted messages take, as text.
     public var deletedMedia: String? {
@@ -197,6 +198,10 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Верификация", trailing: .link(PingoSeal.shown?.title ?? "Выключена"), opens: true),
             ],
             [
+                PingoRow(title: "Смена голоса", subtitle: "В звонках, голосовых и кружках", trailing: .toggle(core.isOn(.voice))),
+                PingoRow(title: "Голос", trailing: .link((PingoVoice(rawValue: core.voice) ?? .alina).title), opens: true, isEnabled: core.isOn(.voice)),
+            ],
+            [
                 PingoRow(title: "Одноразовые медиа", subtitle: "Остаются у вас после просмотра", trailing: .toggle(core.isOn(.keepOneshot))),
                 PingoRow(title: "Истории без ограничений", subtitle: "Можно сохранять и снимать экран. Кроме историй для близких друзей", trailing: .toggle(core.isOn(.keepStories))),
                 PingoRow(title: "Защита контента", subtitle: "Копирование и скриншоты в закрытых чатах и каналах", trailing: .toggle(core.isOn(.ignoreProtected))),
@@ -231,6 +236,8 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.seal)
         case (2, 6):
             self.open?(.badge)
+        case (3, _):
+            self.open?(.voice)
         case (1, _):
             self.open?(.sessions)
         default:
@@ -266,11 +273,13 @@ public final class PingoSettingsPage: PingoPage {
         case (2, 1):
             self.core.set(.chatPet, on: on)
             NotificationCenter.default.post(name: PingoChatPet.changed, object: nil)
-        case (3, 0):
+        case (3, _):
+            PingoVoice.choose(on ? PingoVoice(rawValue: self.core.voice) ?? .alina : nil)
+        case (4, 0):
             self.core.set(.keepOneshot, on: on)
-        case (3, 1):
+        case (4, 1):
             self.core.set(.keepStories, on: on)
-        case (3, 2):
+        case (4, 2):
             self.core.set(.ignoreProtected, on: on)
         default:
             for tab in PingoCore.Tab.allCases {

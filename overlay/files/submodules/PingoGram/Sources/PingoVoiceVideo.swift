@@ -1,0 +1,171 @@
+import AVFoundation
+import Foundation
+
+/// Changes the voice in a finished round video. The picture is copied as it is.
+public enum PingoVoiceVideo {
+    /// Calls back on the main thread with the file to use. Nil when the voice could not be changed: the user must
+    /// not send their own voice while believing it is another.
+    public static func change(path: String, _ done: @escaping @Sendable (String?) -> Void) {
+        guard PingoVoice.current != nil else {
+            return done(path)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let source = URL(fileURLWithPath: path)
+            let result = source.deletingPathExtension().appendingPathExtension("voice.mp4")
+            let isDone = self.convert(source, to: result)
+            if isDone {
+                try? FileManager.default.removeItem(at: source)
+                try? FileManager.default.moveItem(at: result, to: source)
+            } else {
+                try? FileManager.default.removeItem(at: result)
+            }
+            DispatchQueue.main.async { done(isDone ? path : nil) }
+        }
+    }
+
+    static func convert(_ source: URL, to result: URL) -> Bool {
+        let asset = AVURLAsset(url: source)
+        guard let picture = asset.tracks(withMediaType: .video).first else {
+            return false
+        }
+        guard let sound = asset.tracks(withMediaType: .audio).first else {
+            return (try? FileManager.default.copyItem(at: source, to: result)) != nil
+        }
+        let rate = 48000.0
+        guard let samples = self.voice(of: sound, in: asset, rate: rate) else {
+            return false
+        }
+        try? FileManager.default.removeItem(at: result)
+        guard let reader = try? AVAssetReader(asset: asset), let writer = try? AVAssetWriter(outputURL: result, fileType: .mp4) else {
+            return false
+        }
+        let frames = AVAssetReaderTrackOutput(track: picture, outputSettings: nil)
+        frames.alwaysCopiesSampleData = false
+        let format = picture.formatDescriptions.first.map { $0 as! CMFormatDescription }
+        let pictureInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
+        pictureInput.transform = picture.preferredTransform
+        let soundInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000,
+        ])
+        guard reader.canAdd(frames), writer.canAdd(pictureInput), writer.canAdd(soundInput) else {
+            return false
+        }
+        reader.add(frames)
+        writer.add(pictureInput)
+        writer.add(soundInput)
+        guard reader.startReading(), writer.startWriting() else {
+            return false
+        }
+        writer.startSession(atSourceTime: .zero)
+
+        let copy = PingoVoiceCopy(frames: frames, samples: samples, rate: rate, start: sound.timeRange.start)
+        let both = DispatchGroup()
+        both.enter()
+        copy.write(to: pictureInput, on: DispatchQueue(label: "app.pingogram.voice.picture"), next: { copy.nextFrame() }, end: { both.leave() })
+        both.enter()
+        copy.write(to: soundInput, on: DispatchQueue(label: "app.pingogram.voice.sound"), next: { copy.nextSound() }, end: { both.leave() })
+        both.wait()
+        guard reader.status != .failed, writer.status == .writing else {
+            writer.cancelWriting()
+            return false
+        }
+        let written = DispatchSemaphore(value: 0)
+        writer.finishWriting { written.signal() }
+        written.wait()
+        return writer.status == .completed
+    }
+
+    private static func voice(of track: AVAssetTrack, in asset: AVAsset, rate: Double) -> [Int16]? {
+        guard let reader = try? AVAssetReader(asset: asset), let recorder = PingoVoiceRecorder(rate: rate) else {
+            return nil
+        }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+        ])
+        guard reader.canAdd(output) else {
+            return nil
+        }
+        reader.add(output)
+        guard reader.startReading() else {
+            return nil
+        }
+        var result: [Int16] = [], piece: [Int16] = []
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else {
+                continue
+            }
+            let size = CMBlockBufferGetDataLength(block)
+            piece = [Int16](repeating: 0, count: size / 2)
+            let status = piece.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size / 2 * 2, destination: $0.baseAddress!) }
+            if status == noErr {
+                result.append(contentsOf: piece.withUnsafeBufferPointer { recorder.feed($0) })
+            }
+        }
+        result.append(contentsOf: recorder.finish())
+        return reader.status == .completed ? result : nil
+    }
+}
+
+/// Hands out what the new file is made of. Each half is used on its own queue.
+final class PingoVoiceCopy: @unchecked Sendable {
+    private let frames: AVAssetReaderTrackOutput?
+    private let samples: [Int16]
+    private let rate: Double
+    private let start: CMTime
+    private var place = 0
+    private let format: CMAudioFormatDescription?
+
+    init(frames: AVAssetReaderTrackOutput?, samples: [Int16], rate: Double, start: CMTime) {
+        self.frames = frames
+        self.samples = samples
+        self.rate = rate
+        self.start = start
+        var sound = AudioStreamBasicDescription(
+            mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 2, mFramesPerPacket: 1, mBytesPerFrame: 2, mChannelsPerFrame: 1, mBitsPerChannel: 16, mReserved: 0
+        )
+        var format: CMAudioFormatDescription?
+        CMAudioFormatDescriptionCreate(allocator: nil, asbd: &sound, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &format)
+        self.format = format
+    }
+
+    func write(to input: AVAssetWriterInput, on queue: DispatchQueue, next: @escaping @Sendable () -> CMSampleBuffer?, end: @escaping @Sendable () -> Void) {
+        nonisolated(unsafe) let input = input
+        nonisolated(unsafe) var isOver = false
+        input.requestMediaDataWhenReady(on: queue) {
+            while !isOver && input.isReadyForMoreMediaData {
+                guard let buffer = next(), input.append(buffer) else {
+                    isOver = true
+                    input.markAsFinished()
+                    end()
+                    return
+                }
+            }
+        }
+    }
+
+    func nextFrame() -> CMSampleBuffer? {
+        return self.frames?.copyNextSampleBuffer()
+    }
+
+    func nextSound() -> CMSampleBuffer? {
+        let count = min(4800, self.samples.count - self.place)
+        guard count > 0, let format = self.format else {
+            return nil
+        }
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: count * 2, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: count * 2, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block) == noErr, let block else {
+            return nil
+        }
+        let status = self.samples.withUnsafeBytes { CMBlockBufferReplaceDataBytes(with: $0.baseAddress!.advanced(by: self.place * 2), blockBuffer: block, offsetIntoDestination: 0, dataLength: count * 2) }
+        guard status == noErr else {
+            return nil
+        }
+        var buffer: CMSampleBuffer?
+        let time = CMTimeAdd(self.start, CMTime(value: CMTimeValue(self.place), timescale: CMTimeScale(self.rate)))
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count, presentationTimeStamp: time, packetDescriptions: nil, sampleBufferOut: &buffer)
+        self.place += count
+        return buffer
+    }
+}

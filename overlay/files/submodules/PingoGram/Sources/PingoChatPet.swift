@@ -61,6 +61,11 @@ public final class PingoChatPet: UIView {
         return self.cell.height * self.dot
     }
 
+    /// Whether the user wants him in chats.
+    public static var isWanted: Bool {
+        return PingoCore.shared?.isOn(.chatPet) == true
+    }
+
     /// One of his pixels is a whole number of the screen's, so none looks thicker than the next.
     private static var dot: CGFloat {
         return UIScreen.main.scale >= 3 ? 5.0 / 3.0 : 1.5
@@ -99,7 +104,7 @@ public final class PingoChatPet: UIView {
     }
 
     private func refresh() {
-        self.isHidden = self.isBusy || self.walk <= 0 || !(self.isAlwaysThere || PingoCore.shared?.isOn(.chatPet) == true)
+        self.isHidden = self.isBusy || self.walk <= 0 || !(self.isAlwaysThere || PingoChatPet.isWanted)
         let info = ProcessInfo.processInfo
         let isCalm = UIAccessibility.isReduceMotionEnabled || info.isLowPowerModeEnabled || info.thermalState == .serious || info.thermalState == .critical
         if self.isHidden || self.window == nil || isCalm {

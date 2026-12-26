@@ -26,6 +26,7 @@ private final class PingoScreen: ViewController {
         case badge
         case level
         case seal
+        case voice
         case sessions(PingoSessions.Kind)
     }
 
@@ -88,6 +89,8 @@ private final class PingoScreen: ViewController {
                         kind = .level
                     case .seal:
                         kind = .seal
+                    case .voice:
+                        kind = .voice
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -108,6 +111,8 @@ private final class PingoScreen: ViewController {
                 page = PingoIconPage(isDark: self.isDark)
             case .badge:
                 page = PingoBadgePage(isDark: self.isDark)
+            case .voice:
+                page = PingoVoicePage(core: core, isDark: self.isDark)
             case .level:
                 let level = PingoLevelPage(core: core, isDark: self.isDark, shape: pingoLevelShape)
                 level.changed = {

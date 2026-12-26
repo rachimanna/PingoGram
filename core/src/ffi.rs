@@ -74,11 +74,11 @@ pub unsafe extern "C" fn pingo_settings_import(h: *const Pingo, p: *const u8, le
 /// 9 a verification mark in the user's own profile.
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_get(h: *const Pingo, which: u32) -> bool {
-    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, 5 => s.keep_oneshot, 6 => s.keep_stories, 7 => s.ignore_protected, 8 => !s.chat_pet_off, 9 => s.verified, _ => false }) }
+    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, 4 => s.session_copies, 5 => s.keep_oneshot, 6 => s.keep_stories, 7 => s.ignore_protected, 8 => !s.chat_pet_off, 9 => s.verified, 10 => s.voice_on, _ => false }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool) {
-    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, 8 => s.chat_pet_off = !on, 9 => s.verified = on, _ => {} }) }
+    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, 4 => s.session_copies = on, 5 => s.keep_oneshot = on, 6 => s.keep_stories = on, 7 => s.ignore_protected = on, 8 => s.chat_pet_off = !on, 9 => s.verified = on, 10 => s.voice_on = on, _ => {} }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_badge_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.badge) } }
@@ -93,6 +93,16 @@ pub unsafe extern "C" fn pingo_level_set(h: *const Pingo, level: u32) { unsafe {
 pub unsafe extern "C" fn pingo_seal_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| u32::from(s.seal)) } }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_seal_set(h: *const Pingo, seal: u32) { unsafe { with(h, (), |s| s.seal = seal.min(7) as u8) } }
+/// The chosen voice of the microphone; switch 10 turns it on.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_voice_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| u32::from(s.voice)) } }
+#[no_mangle]
+pub unsafe extern "C" fn pingo_voice_set(h: *const Pingo, voice: u32) { unsafe { with(h, (), |s| s.voice = voice.min(31) as u8) } }
+/// Half semitones the voice is moved by, -12 to 12.
+#[no_mangle]
+pub unsafe extern "C" fn pingo_voice_pitch_get(h: *const Pingo) -> i32 { unsafe { with(h, 0, |s| i32::from(s.voice_pitch)) } }
+#[no_mangle]
+pub unsafe extern "C" fn pingo_voice_pitch_set(h: *const Pingo, pitch: i32) { unsafe { with(h, (), |s| s.voice_pitch = pitch.clamp(-12, 12) as i8) } }
 
 #[no_mangle]
 pub unsafe extern "C" fn pingo_filter_add(h: *const Pingo, p: *const u8, len: usize) -> bool {

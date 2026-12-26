@@ -23,6 +23,10 @@ uint32_t pingo_level_get(const Pingo *h);
 void pingo_level_set(const Pingo *h, uint32_t level);
 uint32_t pingo_seal_get(const Pingo *h);
 void pingo_seal_set(const Pingo *h, uint32_t seal);
+uint32_t pingo_voice_get(const Pingo *h);
+void pingo_voice_set(const Pingo *h, uint32_t voice);
+int32_t pingo_voice_pitch_get(const Pingo *h);
+void pingo_voice_pitch_set(const Pingo *h, int32_t pitch);
 bool pingo_filter_add(const Pingo *h, const uint8_t *text, size_t len);
 bool pingo_filter_remove(const Pingo *h, size_t index);
 size_t pingo_filter_count(const Pingo *h);
@@ -52,6 +56,23 @@ size_t pingo_mark_add(const uint8_t *text, size_t len, size_t limit, uint8_t *ou
 bool pingo_oneshot_should_keep(const Pingo *h, uint32_t facts);
 bool pingo_stories_allow_capture(const Pingo *h, uint32_t facts);
 bool pingo_protected_allow(const Pingo *h, uint32_t facts);
+
+// The voices, src/voice/ffi.rs. A null voice is the one of the call that is going on.
+typedef struct PingoVoice PingoVoice;
+bool pingo_voice_needs_network(uint32_t voice);
+PingoVoice *pingo_voice_open(uint32_t voice, float higher, bool network, double rate, const float *mine);
+void pingo_voice_close(PingoVoice *h);
+void pingo_voice_push(const PingoVoice *h, const int16_t *x, size_t n);
+size_t pingo_voice_pull(const PingoVoice *h, int16_t *out, size_t cap);
+void pingo_voice_finish(const PingoVoice *h);
+void pingo_voice_flush(const PingoVoice *h);
+uint32_t pingo_voice_job(const PingoVoice *h, float *spectrum, float *noise, float *mine, float *wants, float *heard);
+void pingo_voice_drawn(const PingoVoice *h, const float *wave);
+bool pingo_voice_listened(const PingoVoice *h, const float *who);
+void pingo_voice_live_set(int32_t voice, float higher, const float *mine);
+void pingo_voice_live_network(uint32_t state);
+void pingo_voice_live_filter(int16_t *x, size_t n, int32_t rate);
+uint32_t pingo_voice_live_wait(uint32_t ms);
 
 #ifdef __cplusplus
 }

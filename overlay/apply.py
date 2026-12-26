@@ -24,6 +24,10 @@ SPLASH = "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashControll
 BACKGROUND = "submodules/ChatMessageBackground/"
 BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
 CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
+CALL_AUDIO = "submodules/TgVoipWebrtc/tgcalls/tgcalls/platform/darwin/iOS/tgcalls_audio_device_ios.mm"
+CALL_MENU = "submodules/TelegramCallsUI/Sources/VideoChatScreenMoreMenu.swift"
+RECORDER = "submodules/TelegramUI/Sources/ManagedAudioRecorder.swift"
+ROUND = "submodules/TelegramUI/Components/VideoMessageCameraScreen/"
 INPUT = "submodules/TelegramUI/Components/Chat/ChatTextInputPanelNode/"
 CORE = "submodules/TelegramCore/Sources/"
 VALIDATION = CORE + "State/HistoryViewStateValidation.swift"
@@ -1039,6 +1043,165 @@ public class ChatMessageBackground: ASDisplayNode {
     (INPUT + "Sources/ChatTextInputPanelNode.swift", "        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)\n",
      """        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)
         self.updatePingo(field: textInputContainerBackgroundFrame, isBusy: isRecording || isAgentLayout || !interfaceState.inputQueryResults.isEmpty, transition: transition)
+""", 1),
+
+    # The last message ends above Pingo, so he never covers it.
+    (CHAT, """        } else {
+            contentBottomInset += 11.0
+        }
+""", """        } else {
+            contentBottomInset += 11.0
+            if PingoChatPet.isWanted, let textInputPanelNode = self.textInputPanelNode, self.inputPanelNode === textInputPanelNode {
+                contentBottomInset += PingoChatPet.height
+            }
+        }
+""", 1),
+
+    # --- Another voice. Calls: the sound changes right after the microphone gave it, before anything is sent.
+    (CALL_AUDIO, "#include <cmath>\n", "#include <atomic>\n#include <cmath>\n", 1),
+    (CALL_AUDIO, "#define LOGI() RTC_LOG(LS_INFO) << \"AudioDeviceIOS::\"", """typedef void (*PingoVoiceFilter)(int16_t *, size_t, int32_t);
+static std::atomic<PingoVoiceFilter> pingoVoiceFilter{nullptr};
+extern "C" void pingoSetVoiceFilter(PingoVoiceFilter filter);
+extern "C" void pingoSetVoiceFilter(PingoVoiceFilter filter) {
+  pingoVoiceFilter.store(filter, std::memory_order_release);
+}
+
+#define LOGI() RTC_LOG(LS_INFO) << "AudioDeviceIOS::\"""", 1),
+    (CALL_AUDIO, "    fine_audio_buffer_->DeliverRecordedData(record_audio_buffer_, kFixedRecordDelayEstimate);\n", """    if (PingoVoiceFilter filter = pingoVoiceFilter.load(std::memory_order_acquire)) {
+      if (record_parameters_.channels() == 1) {
+        filter(record_audio_buffer_.data(), record_audio_buffer_.size(), record_parameters_.sample_rate());
+      }
+    }
+    fine_audio_buffer_->DeliverRecordedData(record_audio_buffer_, kFixedRecordDelayEstimate);
+""", 1),
+    ("submodules/TgVoipWebrtc/PublicHeaders/TgVoipWebrtc/OngoingCallThreadLocalContext.h", "@interface OngoingCallConnectionDescription : NSObject\n", """#ifdef __cplusplus
+extern "C"
+#endif
+/// What changes the microphone's sound in calls, in place. It runs on the audio thread.
+void pingoSetVoiceFilter(void (* _Nullable filter)(int16_t * _Nullable samples, size_t count, int32_t rate));
+
+@interface OngoingCallConnectionDescription : NSObject
+""", 1),
+    ("submodules/TelegramUI/BUILD", "        \"//submodules/TelegramVoip:TelegramVoip\",\n", "        \"//submodules/TelegramVoip:TelegramVoip\",\n        \"//submodules/TgVoipWebrtc:TgVoipWebrtc\",\n", 1),
+    (APP, "import TelegramVoip\n", "import TelegramVoip\nimport TgVoipWebrtc\n", 1),
+    (APP, "Application Support/PingoGram-settings\")\n", "Application Support/PingoGram-settings\")\n        pingoSetVoiceFilter(PingoVoiceCall.filter)\n        PingoVoiceCall.refresh()\n", 1),
+
+    # Voice messages. The timer and the level follow the microphone, as the changed voice comes a little later.
+    (RECORDER, "import FFMpegBinding\n", "import FFMpegBinding\nimport PingoGram\n", 1),
+    (RECORDER, "    private var audioBuffer = Data()\n", "    private var audioBuffer = Data()\n    private var pingoVoice: PingoVoiceRecorder?\n    private var pingoCount = 0\n    private var pingoBase: Double?\n", 1),
+    (RECORDER, "        if self.audioSessionDisposable == nil {\n            let queue = self.queue\n", "        if self.audioSessionDisposable == nil {\n            self.pingoVoice = PingoVoiceRecorder(rate: 48000.0)\n            self.pingoCount = 0\n            self.pingoBase = nil\n            let queue = self.queue\n", 1),
+    (RECORDER, "        let state = self.oggWriter.pause()\n", """        if let pingoVoice = self.pingoVoice {
+            self.pingoVoice = nil
+            if self.pingoCount != 0 {
+                self.pingoWrite(pingoVoice.finish())
+            }
+        }
+        let state = self.oggWriter.pause()
+""", 1),
+    (RECORDER, "        let millisecondsPerPacket = 60\n", """        if let pingoVoice = self.pingoVoice, let data = buffer.mData {
+            let samples = UnsafeBufferPointer(start: data.assumingMemoryBound(to: Int16.self), count: Int(buffer.mDataByteSize) / 2)
+            self.pingoCount += samples.count
+            let base = self.pingoBase ?? self.oggWriter.encodedDuration()
+            self.pingoBase = base
+            // As often as without a voice, once every 60 ms.
+            if self.pingoCount / 2880 != (self.pingoCount - samples.count) / 2880 {
+                self.micLevel.set(Float(samples.reduce(0) { max($0, abs(Int32($1))) }) / 4000.0)
+                self.recordingState.set(.recording(duration: base + Double(self.pingoCount) / 48000.0, durationMediaTimestamp: CACurrentMediaTime()))
+            }
+            self.pingoWrite(pingoVoice.feed(samples))
+            return
+        }
+        self.encode(buffer)
+    }
+    
+    private func pingoWrite(_ samples: [Int16]) {
+        var samples = samples
+        samples.withUnsafeMutableBytes { bytes in
+            self.encode(AudioBuffer(mNumberChannels: 1, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+        }
+    }
+    
+    private func encode(_ buffer: AudioBuffer) {
+        let millisecondsPerPacket = 60
+""", 1),
+    (RECORDER, "                if self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1 {\n", "                if self.pingoVoice == nil && (self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1) {\n", 1),
+    (RECORDER, "                self.micLevel.set(level)\n", "                if self.pingoVoice == nil {\n                    self.micLevel.set(level)\n                }\n", 1),
+
+    # Round videos: the voice changes when the recording is over, so the camera has the phone for itself.
+    (ROUND + "BUILD", "        \"//submodules/AppBundle\",\n", "        \"//submodules/AppBundle\",\n        \"//submodules/PingoGram\",\n", 1),
+    (ROUND + "Sources/VideoMessageCameraScreen.swift", "import Camera\n", "import Camera\nimport PingoGram\n", 1),
+    (ROUND + "Sources/VideoMessageCameraScreen.swift", """                        self.completion.invoke(
+                            .video(VideoMessageCameraScreen.CaptureResult.Video(
+                                videoPath: mainResult.path,
+                                dimensions: PixelDimensions(mainResult.dimensions),
+                                duration: duration,
+                                thumbnail: mainResult.thumbnail
+                            ))
+                        )
+                        controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+""", """                        PingoVoiceVideo.change(path: mainResult.path) { [weak self, weak controller] path in
+                            guard let self, let controller else {
+                                return
+                            }
+                            if let path {
+                                self.completion.invoke(
+                                    .video(VideoMessageCameraScreen.CaptureResult.Video(
+                                        videoPath: path,
+                                        dimensions: PixelDimensions(mainResult.dimensions),
+                                        duration: duration,
+                                        thumbnail: mainResult.thumbnail
+                                    ))
+                                )
+                                controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+                            } else {
+                                controller.updateCameraState({ $0.updatedRecording(.none) }, transition: .spring(duration: 0.4))
+                                controller.node.restoreRecordedSegments()
+                            }
+                        }
+""", 1),
+
+    # The three dots of a voice chat.
+    ("submodules/TelegramCallsUI/BUILD", "        \"//submodules/AppBundle:AppBundle\",\n", "        \"//submodules/AppBundle:AppBundle\",\n        \"//submodules/PingoGram\",\n", 1),
+    (CALL_MENU, "import AVFoundation\n", "import AVFoundation\nimport PingoGram\n", 1),
+    (CALL_MENU, "        if !isScheduled && canSpeak {\n", """        if !isScheduled && canSpeak {
+            items.append(.action(ContextMenuActionItem(text: "Голос", textLayout: .secondLineWithValue(PingoVoice.current?.title ?? "Мой голос"), icon: { theme in
+                return generateTintedImage(image: UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0)), color: theme.actionSheet.primaryTextColor)
+            }, action: { [weak self] c, _ in
+                guard let self else {
+                    return
+                }
+                c?.pushItems(items: .single(ContextController.Items(content: .list(self.contextMenuVoiceItems()))))
+            })))
+""", 1),
+    (CALL_MENU, "    private func contextMenuAudioItems() -> [ContextMenuItem] {\n", """    private func contextMenuVoiceItems() -> [ContextMenuItem] {
+        guard let environment = self.environment else {
+            return []
+        }
+        var items: [ContextMenuItem] = []
+        items.append(.action(ContextMenuActionItem(text: environment.strings.Common_Back, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.actionSheet.primaryTextColor)
+        }, iconPosition: .left, action: { (c, _) in
+            c?.popItems()
+        })))
+        items.append(.separator)
+        let current = PingoVoice.current
+        let voices: [PingoVoice?] = [nil] + PingoVoice.allCases
+        for voice in voices {
+            items.append(.action(ContextMenuActionItem(text: voice?.title ?? "Мой голос", icon: { theme in
+                if voice == current {
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.actionSheet.primaryTextColor)
+                } else {
+                    return UIImage()
+                }
+            }, action: { _, f in
+                f(.default)
+                PingoVoice.choose(voice)
+            })))
+        }
+        return items
+    }
+
+    private func contextMenuAudioItems() -> [ContextMenuItem] {
 """, 1),
 ]
 

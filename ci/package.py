@@ -15,6 +15,7 @@ import tempfile
 from signing import BUNDLE_ID, TEAM_ID
 
 NAME = "PingoGram"
+VOICE = pathlib.Path(__file__).resolve().parent.parent / "voice"
 ABOUT = "PingoGram: неофициальный клиент Telegram."
 
 
@@ -49,6 +50,12 @@ def main():
             problems.append("not an iPhone build")
         if problems:
             sys.exit("Not releasing this build: " + "; ".join(problems))
+
+        # The networks of the living voices. Built here because the app needs them as Apple's compiler makes them.
+        for name in ("PingoVoice", "PingoVoiceId"):
+            run("xcrun", "coremlcompiler", "compile", str(VOICE / f"{name}.mlpackage"), str(app))
+            if not (app / f"{name}.mlmodelc" / "coremldata.bin").exists():
+                sys.exit(f"Not releasing this build: {name} was not made")
 
         # The throwaway profile only confuses signing apps. The rights asked for are the bare minimum, so every
         # signature can grant them; TrollStore takes them from here as they are.

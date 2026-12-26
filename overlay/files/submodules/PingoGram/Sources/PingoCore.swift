@@ -14,6 +14,7 @@ public final class PingoCore: @unchecked Sendable {
         case ignoreProtected = 7
         case chatPet = 8
         case verification = 9
+        case voice = 10
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {
@@ -177,6 +178,28 @@ public final class PingoCore: @unchecked Sendable {
             pingo_seal_set(self.handle, newValue)
             self.save()
         }
+    }
+
+    /// The chosen `PingoVoice`, even while it is off.
+    var voice: UInt32 {
+        get { return pingo_voice_get(self.handle) }
+        set {
+            pingo_voice_set(self.handle, newValue)
+            self.save()
+        }
+    }
+
+    /// Half semitones the voice is moved by, -12 to 12.
+    var voicePitch: Int {
+        get { return Int(pingo_voice_pitch_get(self.handle)) }
+        set {
+            pingo_voice_pitch_set(self.handle, Int32(clamping: newValue))
+            self.save()
+        }
+    }
+
+    var voiceHigher: Float {
+        return Float(self.voicePitch) / 2
     }
 
     // MARK: Word filter

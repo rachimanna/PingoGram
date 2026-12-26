@@ -11,6 +11,7 @@ pub mod replies;
 pub mod stories;
 pub mod store;
 pub mod tabs;
+pub mod voice;
 
 use deleted::DeletedLog;
 use filter::WordFilter;
@@ -44,6 +45,10 @@ pub struct State {
     pub verified: bool,
     /// Whose mark. The app knows what the numbers mean; three bits are kept.
     pub seal: u8,
+    pub voice_on: bool,
+    /// Which of the voices, even while they are off.
+    pub voice: u8,
+    pub voice_pitch: i8,
     pub filter: WordFilter,
     pub replies: QuickReplies,
     pub deleted: DeletedLog,

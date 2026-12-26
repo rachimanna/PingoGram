@@ -1,0 +1,97 @@
+use super::*;
+/// A buzz with formants, rather like a voice.
+fn buzz(hz: f32, rate: f32, seconds: f32) -> Vec<i16> {
+    let mut phase = 0.0f32; let mut f = [Biquad::low(700.0, 4.0, rate), Biquad::low(2500.0, 1.0, rate)];
+    (0..(rate * seconds) as usize).map(|i| {
+        phase += hz * (1.0 + 0.02 * (i as f32 / rate * 12.0).sin()) / rate; let mut x = 0.0;
+        if phase >= 1.0 { phase -= 1.0; x = 40.0 }
+        x = f[0].run(x); x = f[1].run(x); (x * 6000.0).clamp(-32000.0, 32000.0) as i16
+    }).collect()
+}
+fn pitch(x: &[i16], rate: f32) -> f32 {
+    let x: Vec<f32> = x.iter().map(|v| *v as f32).collect(); let n = 4000; let a = x.len() / 2 - n;
+    let c = |l: usize| { let (mut p, mut q, mut r) = (0.0, 1.0, 1.0); for i in a..a + n { p += x[i] * x[i + l]; q += x[i] * x[i]; r += x[i + l] * x[i + l] } p / f32::sqrt(q * r) };
+    let all: Vec<(usize, f32)> = ((rate / 900.0) as usize..(rate / 50.0) as usize).map(|l| (l, c(l))).collect();
+    let top = all.iter().map(|v| v.1).fold(0.0, f32::max);
+    rate / all.windows(3).find(|w| w[1].1 > top * 0.93 && w[1].1 >= w[0].1 && w[1].1 >= w[2].1).map_or(1, |w| w[1].0) as f32
+}
+fn all(mut v: Voice, x: &[i16], step: usize) -> Vec<i16> {
+    let mut out = Vec::new(); let mut b = [0i16; 777];
+    for c in x.chunks(step) { v.push(c); draw(&mut v); loop { let n = v.pull(&mut b); out.extend(&b[..n]); if n == 0 { break } } }
+    v.finish(); draw(&mut v); v.flush(); loop { let n = v.pull(&mut b); out.extend(&b[..n]); if n == 0 { break } }
+    out
+}
+/// A stand-in for the network: gives the sound back.
+fn draw(v: &mut Voice) {
+    let (mut s, mut n, mut a, mut b, mut h) = (vec![0.0; WINDOW * BINS], vec![0.0; WINDOW * CHANNELS], vec![0.0; PERSON], vec![0.0; PERSON], vec![0.0; LISTEN * BINS]);
+    loop { let due = v.is_due(); let job = v.job(&mut s, &mut n, &mut a, &mut b, &mut h); if due { assert!(!matches!(job, Job::None)) } match job { Job::None => break, Job::Convert => v.drawn(Some(&vec![0.1; WAVE])), Job::Listen => { assert!(v.listened(Some(&[0.5; PERSON])).is_some()) } } }
+}
+#[test] fn characters_change_the_pitch() {
+    for rate in [48000.0f32, 16000.0] {
+        let x = buzz(120.0, rate, 2.0);
+        for (voice, want) in [(9, 190.5), (10, 80.1), (12, 115.0), (14, 120.0), (109, 134.7), (114, 169.7)] {
+            let y = all(Voice::tuned(voice % 100, if voice == 109 { -6.0 } else if voice > 99 { 6.0 } else { 0.0 }, false, false, rate as f64, None), &x, 480);
+            let got = pitch(&y, rate); assert!((got / want - 1.0).abs() < 0.05, "voice {voice} at {rate}: {got}, not {want}");
+        }
+        let y = all(Voice::new(0, false, false, rate as f64, None), &x, 480); let got = pitch(&y, rate);
+        assert!((got / 182.0 - 1.0).abs() < 0.08, "light voice {got}");
+    }
+}
+#[test] fn a_recording_keeps_its_length() {
+    let x = buzz(140.0, 48000.0, 3.0);
+    for voice in 0..COUNT { for network in [false, true] {
+        let y = all(Voice::new(voice, network, false, 48000.0, None), &x, 1024);
+        assert!((y.len() as isize - x.len() as isize).abs() < 1100, "voice {voice} {network}: {} of {}", y.len(), x.len());
+    } }
+    for x in [&[][..], &[5; 3], &[0; 48000]] { let _ = all(Voice::new(9, false, false, 48000.0, None), x, 480); let _ = all(Voice::new(6, true, false, 48000.0, None), x, 480); }
+}
+#[test] fn a_call_never_waits_and_never_grows() {
+    let x = buzz(130.0, 48000.0, 20.0); let mut b = [0i16; 480];
+    for voice in 0..COUNT {
+        let mut v = Voice::new(voice, true, true, 48000.0, None); let mut silent = 0; let mut most = 0;
+        for (i, c) in x.chunks_exact(480).enumerate() {
+            v.push(c); if i % 3 == 0 && !(900..960).contains(&i) { draw(&mut v) }
+            assert_eq!(v.pull(&mut b), 480); if i > 60 && b.iter().all(|v| *v == 0) { silent += 1 } most = most.max(v.made.len() + v.dry.len());
+        }
+        assert!(silent < 90, "voice {voice}: {silent} silent pieces"); assert!(most < 96000, "voice {voice} keeps {most}");
+        if let Some(s) = &v.shifter { assert!(s.held() < 20000) }
+    }
+}
+#[test] fn noise_and_loud_sound_do_no_harm() {
+    let mut r = Noise::new(); let x: Vec<i16> = (0..96000).map(|i| if i < 48000 { (r.next() * 20000.0) as i16 } else if i / 50 % 2 == 0 { i16::MAX } else { i16::MIN }).collect();
+    for voice in 0..COUNT { let y = all(Voice::new(voice, false, false, 48000.0, None), &x, 333); assert!(!y.is_empty()) }
+}
+#[test] fn spectrum_finds_a_tone() {
+    let mut s = Spectrum::new(); let x: Vec<f32> = (0..FRAME).map(|i| (std::f32::consts::TAU * 40.0 * i as f32 / FRAME as f32).sin()).collect();
+    let mut o = Vec::new(); s.run(&x, &mut o); assert_eq!(o.len(), BINS); assert!((o[40] - 256.0).abs() < 1.0 && (o[41] - 128.0).abs() < 1.0 && o[60] < 0.1);
+}
+#[test] fn any_sizes_and_rates_do_no_harm() {
+    let mut r = Noise::new(); let mut few = |most: usize| (r.next().abs() * most as f32 / 2.0) as usize % most;
+    for i in 0..60 {
+        let rate = [8000.0, 11025.0, 16000.0, 24000.0, 44100.0, 48000.0, 96000.0][i % 7]; let x = buzz(60.0 + few(500) as f32, rate as f32, 1.5);
+        let mut v = Voice::new(few(COUNT as usize) as u32, i % 3 != 0, i % 2 == 0, rate, None); let mut at = 0; let mut b = vec![0; 5000];
+        while at < x.len() { let n = (1 + few(4000)).min(x.len() - at); v.push(&x[at..at + n]); if few(3) > 0 { draw(&mut v) } v.pull(&mut b[..n]); at += n }
+        v.finish(); draw(&mut v); v.flush(); v.pull(&mut b);
+    }
+}
+#[test] fn the_call_loads_the_network_and_works() {
+    use super::ffi::*;
+    let mut b = [0i16; 480]; let x = buzz(120.0, 48000.0, 6.0);
+    unsafe {
+        b[0] = 7; pingo_voice_live_filter(b.as_mut_ptr(), 480, 48000); assert_eq!(b[0], 7);
+        pingo_voice_live_set(9, 0.0, std::ptr::null()); pingo_voice_live_filter(b.as_mut_ptr(), 480, 48000); assert_eq!(pingo_voice_live_wait(5), 0);
+        pingo_voice_live_set(0, 0.0, std::ptr::null()); pingo_voice_live_filter(b.as_mut_ptr(), 480, 48000); assert_eq!(pingo_voice_live_wait(5), 1);
+        pingo_voice_live_network(1);
+        let mut s = [vec![0f32; WINDOW * BINS], vec![0.0; WINDOW * CHANNELS], vec![0.0; PERSON], vec![0.0; PERSON], vec![0.0; LISTEN * BINS]]; let (mut jobs, mut heard) = (0, 0);
+        for c in x.chunks_exact(480) {
+            b.copy_from_slice(c); pingo_voice_live_filter(b.as_mut_ptr(), 480, 48000);
+            while pingo_voice_live_wait(1) == 2 {
+                let [a, n, m, w, h] = &mut s;
+                match pingo_voice_job(std::ptr::null(), a.as_mut_ptr(), n.as_mut_ptr(), m.as_mut_ptr(), w.as_mut_ptr(), h.as_mut_ptr()) {
+                    1 => { jobs += 1; pingo_voice_drawn(std::ptr::null(), vec![0.1; WAVE].as_ptr()) } 2 => { heard += 1; assert!(pingo_voice_listened(std::ptr::null(), [0.2; PERSON].as_ptr())) } _ => panic!("no job") }
+            }
+        }
+        assert!(jobs > 25 && heard == 1, "{jobs} {heard}"); assert!(b.iter().any(|v| *v != 0));
+        pingo_voice_live_network(0); pingo_voice_live_set(-1, 0.0, std::ptr::null());
+    }
+}
