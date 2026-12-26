@@ -34,4 +34,5 @@ PingoGram добавляет в конец «О себе» три невидим
   - лес: Thomas Griesbeck, [фото](https://commons.wikimedia.org/wiki/File:Heavy_fog_above_a_forest_(Unsplash).jpg)
   - море: Kamil Manka, [фото](https://commons.wikimedia.org/wiki/File:Ocean_waves_at_Karwia_beach_(Unsplash).jpg)
   - озеро: Braxton Stuntz, [фото](https://commons.wikimedia.org/wiki/File:Ripples_on_a_mountain_lake_(Unsplash).jpg)
+  - зимний фон настроек: Michael Hacker, [фото](https://commons.wikimedia.org/wiki/File:Postalm_-_Austria_(Unsplash).jpg)
 - Снежинки: микрофотографии Уилсона Бентли, общественное достояние

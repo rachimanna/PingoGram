@@ -1,16 +1,19 @@
 import UIKit
 
-/// A title that stays in place and cards under it, like Telegram's own settings, with small snow behind them. All
+/// Winter nature, small snow, a title that stays in place and cards under it, like in Telegram's own settings. All
 /// PingoGram pages stand on it.
 public class PingoPage: UIView {
     public var onBack: (() -> Void)?
 
     let scroll = UIScrollView()
-    private let snow = PingoSnowView()
-    private let bar = UIView()
+    private let background = UIImageView()
+    private let snow = PingoSnowView(.page)
     private let backButton = UIButton(type: .system)
     private let titleLabel = UILabel()
     private var panels: [PingoPanelView] = []
+    /// The photo is shared: a page opened from another one shows the same.
+    private nonisolated(unsafe) static weak var lastPhoto: UIImage?
+    private nonisolated(unsafe) static var lastPhotoName = ""
     private(set) var style: PingoStyle
     private var size = CGSize.zero
     private var insets = UIEdgeInsets.zero
@@ -18,6 +21,8 @@ public class PingoPage: UIView {
     public init(title: String, isDark: Bool) {
         self.style = PingoStyle(isDark: isDark)
         super.init(frame: .zero)
+        self.background.contentMode = .scaleAspectFill
+        self.background.clipsToBounds = true
         self.scroll.contentInsetAdjustmentBehavior = .never
         self.scroll.showsVerticalScrollIndicator = false
         self.scroll.keyboardDismissMode = .interactive
@@ -29,11 +34,9 @@ public class PingoPage: UIView {
         self.backButton.setImage(UIImage(systemName: "chevron.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .medium)), for: .normal)
         self.backButton.accessibilityLabel = "Назад"
         self.backButton.addTarget(self, action: #selector(self.backPressed), for: .touchUpInside)
-        self.bar.addSubview(self.backButton)
-        self.bar.addSubview(self.titleLabel)
-        self.addSubview(self.snow)
-        self.addSubview(self.scroll)
-        self.addSubview(self.bar)
+        for view in [self.background, self.snow, self.scroll, self.backButton, self.titleLabel] {
+            self.addSubview(view)
+        }
         self.applyStyle()
     }
 
@@ -55,7 +58,20 @@ public class PingoPage: UIView {
 
     private func applyStyle() {
         self.backgroundColor = self.style.backdrop
-        self.bar.backgroundColor = self.style.backdrop
+        let name = "pingo-winter-\(self.style.suffix)"
+        if let photo = PingoPage.lastPhoto, PingoPage.lastPhotoName == name {
+            self.background.image = photo
+        } else {
+            self.background.image = nil
+            PingoAssets.photo(name) { [weak self] photo in
+                guard let self, name == "pingo-winter-\(self.style.suffix)" else {
+                    return
+                }
+                PingoPage.lastPhoto = photo
+                PingoPage.lastPhotoName = name
+                self.background.image = photo
+            }
+        }
         self.titleLabel.textColor = self.style.text
         self.backButton.tintColor = self.style.text
         for panel in self.panels {
@@ -77,9 +93,9 @@ public class PingoPage: UIView {
         }
         self.size = size
         self.insets = insets
+        self.background.frame = CGRect(origin: .zero, size: size)
         self.snow.frame = CGRect(origin: .zero, size: size)
         self.snow.update(size: size, style: self.style)
-        self.scroll.frame = CGRect(origin: .zero, size: size)
         self.relayout()
     }
 
@@ -90,11 +106,12 @@ public class PingoPage: UIView {
         let width = min(self.size.width - self.insets.left - self.insets.right - 32, 560)
         let left = self.insets.left + floor((self.size.width - self.insets.left - self.insets.right - width) / 2)
         let top = max(self.insets.top, 20)
-        self.bar.frame = CGRect(x: 0, y: 0, width: self.size.width, height: top + 44)
+        // Cards go away under the title, and the photo behind it stays whole.
+        self.scroll.frame = CGRect(x: 0, y: top + 44, width: self.size.width, height: max(0, self.size.height - top - 44))
         self.backButton.frame = CGRect(x: self.insets.left + 6, y: top, width: 44, height: 44)
         self.titleLabel.frame = CGRect(x: self.insets.left + 60, y: top, width: self.size.width - self.insets.left - self.insets.right - 120, height: 44)
-        let bottom = self.layoutContent(x: left, y: top + 44, width: width)
-        self.scroll.contentSize = CGSize(width: self.size.width, height: max(self.size.height, bottom + self.insets.bottom + 16))
+        let bottom = self.layoutContent(x: left, y: 0, width: width)
+        self.scroll.contentSize = CGSize(width: self.size.width, height: max(self.scroll.bounds.height, bottom + self.insets.bottom + 16))
     }
 
     /// Places the cards from `y` down and returns where they end.
@@ -123,7 +140,7 @@ public final class PingoSettingsPage: PingoPage {
     private let pet = PingoChatPet(isAlwaysThere: true)
     private let cards = [PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView()]
     /// Above every card but the first, where Pingo is.
-    private let headings = ["Приватность", "Оформление", "Сохранение"].map { UILabel.pingoHeading($0) }
+    private let headings = ["Приватность", "Оформление", "Сохранение"].map { PingoPlateLabel(heading: true, $0) }
     private var lockNote: String?
     /// The space photos and videos of deleted messages take, as text.
     public var deletedMedia: String? {
@@ -183,7 +200,7 @@ public final class PingoSettingsPage: PingoPage {
             ],
         ]
         for heading in self.headings {
-            heading.textColor = self.style.secondary
+            heading.apply(style: self.style)
         }
         for (c, card) in self.cards.enumerated() {
             card.update(models[c], style: self.style, animated: animated) { r, row in
@@ -259,8 +276,7 @@ public final class PingoSettingsPage: PingoPage {
         self.pet.update(width: width - 40, isBusy: false)
         for (i, card) in self.cards.enumerated() {
             if i > 0 {
-                self.headings[i - 1].frame = CGRect(x: x + 18, y: y + 24, width: width - 36, height: 20)
-                y += 24 + 20 + 7
+                y = self.headings[i - 1].place(x: x, y: y + 20, width: width) + 6
             }
             let height = card.layout(width: width)
             card.frame = CGRect(x: x, y: y, width: width, height: height)

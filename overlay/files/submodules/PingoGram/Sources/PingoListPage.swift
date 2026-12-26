@@ -13,7 +13,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
     private let list = PingoCardView()
     private let field = UITextField()
     private let add = UIButton(type: .system)
-    private let note = UILabel()
+    private let note = PingoPlateLabel(heading: false)
     private var message: String?
 
     public init(core: PingoCore, kind: Kind, isDark: Bool) {
@@ -32,8 +32,6 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.add.addTarget(self, action: #selector(self.addPressed), for: .touchUpInside)
         self.entry.addSubview(self.field)
         self.entry.addSubview(self.add)
-        self.note.font = .systemFont(ofSize: 14)
-        self.note.numberOfLines = 0
         self.scroll.addSubview(self.note)
         self.reload(animated: false)
     }
@@ -49,7 +47,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.field.textColor = self.style.text
         self.field.keyboardAppearance = self.style.isDark ? .dark : .light
         self.field.attributedPlaceholder = NSAttributedString(string: self.kind == .filterWords ? "Новое слово" : "Новый ответ", attributes: [.foregroundColor: self.style.secondary])
-        self.note.textColor = self.style.secondary
+        self.note.apply(style: self.style)
         self.note.text = self.message ?? (self.kind == .filterWords ? "Сообщения с этими словами не будут видны в чатах." : "Нажмите на фразу, чтобы скопировать её и вставить в чат.")
         self.add.isEnabled = !(self.field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let items = self.items
@@ -79,9 +77,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.field.frame = CGRect(x: 18, y: 0, width: width - 18 - 56, height: 56)
         self.add.frame = CGRect(x: width - 52, y: 6, width: 44, height: 44)
         y += 56 + 10
-        let noteHeight = ceil(self.note.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height)
-        self.note.frame = CGRect(x: x + 18, y: y, width: width - 36, height: noteHeight)
-        y += noteHeight + 24
+        y = self.note.place(x: x, y: y, width: width) + 24
         if !self.list.isHidden {
             let height = self.list.layout(width: width)
             self.list.frame = CGRect(x: x, y: y, width: width, height: height)

@@ -29,7 +29,7 @@ public final class PingoSectionsPage: PingoPage {
     }
 
     private struct Part {
-        let title = UILabel.pingoHeading(), note = UILabel()
+        let title = PingoPlateLabel(heading: true), note = PingoPlateLabel(heading: false)
         let card = PingoCardView()
     }
 
@@ -50,8 +50,6 @@ public final class PingoSectionsPage: PingoPage {
     override func reload(animated: Bool) {
         while self.parts.count < self.sections.count {
             let part = Part()
-            part.note.font = .systemFont(ofSize: 14)
-            part.note.numberOfLines = 0
             self.scroll.addSubview(part.title)
             self.scroll.addSubview(part.note)
             self.addPanel(part.card)
@@ -60,10 +58,10 @@ public final class PingoSectionsPage: PingoPage {
         for (i, part) in self.parts.enumerated() {
             let section = i < self.sections.count ? self.sections[i] : Section()
             part.title.text = section.title
-            part.title.textColor = self.style.secondary
+            part.title.apply(style: self.style)
             part.title.isHidden = section.title == nil
             part.note.text = section.note
-            part.note.textColor = self.style.secondary
+            part.note.apply(style: self.style)
             part.note.isHidden = section.note == nil
             part.card.isHidden = section.items.isEmpty
             part.card.update(section.items.map { $0.row }, style: self.style, animated: animated) { r, row in
@@ -79,8 +77,7 @@ public final class PingoSectionsPage: PingoPage {
         var y = y + 24
         for part in self.parts.prefix(self.sections.count) {
             if !part.title.isHidden {
-                part.title.frame = CGRect(x: x + 18, y: y, width: width - 36, height: 20)
-                y += 27
+                y = part.title.place(x: x, y: y, width: width) + 6
             }
             if !part.card.isHidden {
                 let height = part.card.layout(width: width)
@@ -88,9 +85,7 @@ public final class PingoSectionsPage: PingoPage {
                 y += height
             }
             if !part.note.isHidden {
-                let height = ceil(part.note.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height)
-                part.note.frame = CGRect(x: x + 18, y: y + 8, width: width - 36, height: height)
-                y += height + 8
+                y = part.note.place(x: x, y: y + 8, width: width)
             }
             y += 26
         }

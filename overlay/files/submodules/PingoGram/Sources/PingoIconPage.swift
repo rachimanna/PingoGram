@@ -26,7 +26,7 @@ struct PingoIcon {
 public final class PingoIconPage: PingoPage {
     private let card = PingoPanelView()
     private let tiles = PingoIcon.all.map { PingoIconTile(icon: $0) }
-    private let note = UILabel()
+    private let note = PingoPlateLabel(heading: false)
     /// Chosen, while the system is still changing it.
     private var wanted: PingoIcon?
 
@@ -37,9 +37,6 @@ public final class PingoIconPage: PingoPage {
             tile.addTarget(self, action: #selector(self.tilePressed(_:)), for: .touchUpInside)
             self.card.addSubview(tile)
         }
-        self.note.font = .systemFont(ofSize: 14)
-        self.note.textAlignment = .center
-        self.note.numberOfLines = 0
         self.scroll.addSubview(self.note)
         self.reload(animated: false)
     }
@@ -51,7 +48,8 @@ public final class PingoIconPage: PingoPage {
         for tile in self.tiles {
             tile.update(isCurrent: tile.icon.name == current, style: self.style)
         }
-        self.note.textColor = self.style.secondary
+        self.note.apply(style: self.style)
+        self.note.isHidden = self.note.text == nil
         self.relayout()
     }
 
@@ -62,9 +60,7 @@ public final class PingoIconPage: PingoPage {
         }
         let height = 20 + CGFloat((self.tiles.count + 2) / 3) * rowHeight
         self.card.frame = CGRect(x: x, y: y + 20, width: width, height: height)
-        let noteHeight = ceil(self.note.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height)
-        self.note.frame = CGRect(x: x + 18, y: y + 20 + height + 12, width: width - 36, height: noteHeight)
-        return self.note.frame.maxY
+        return self.note.place(x: x, y: y + 20 + height + 12, width: width)
     }
 
     @objc private func tilePressed(_ tile: PingoIconTile) {

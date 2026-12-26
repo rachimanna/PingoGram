@@ -1,8 +1,12 @@
 import UIKit
 
-/// Small snow crystals for chats and our pages, tinted in the light theme, where white would not show. The system moves
+/// Small snow crystals for chats and our pages, tinted in light chats, where white would not show. The system moves
 /// them by itself, so falling snow costs the app nothing per frame.
 final class PingoSnowView: UIView {
+    enum Place {
+        case page, chat
+    }
+
     private struct Flake {
         let layer: CALayer
         let crystal: Int?
@@ -13,8 +17,10 @@ final class PingoSnowView: UIView {
     private var isDark: Bool?
     private var laidOut = CGSize.zero
     private var isFalling = false
+    private let place: Place
 
-    init() {
+    init(_ place: Place) {
+        self.place = place
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.clipsToBounds = true
@@ -64,7 +70,7 @@ final class PingoSnowView: UIView {
     func update(size: CGSize, style: PingoStyle) {
         if self.isDark != style.isDark {
             self.isDark = style.isDark
-            let tint = !style.isDark ? color(0x4f86aa) : nil
+            let tint = self.place == .chat && !style.isDark ? color(0x4f86aa) : nil
             let powder = PingoSnowView.powder(tint ?? .white)
             withoutAnimation {
                 for flake in self.flakes where flake.crystal == nil {

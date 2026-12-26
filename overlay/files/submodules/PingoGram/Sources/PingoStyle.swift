@@ -53,29 +53,59 @@ extension CAAnimation {
     }
 }
 
-/// The colours of Telegram's own settings.
+/// The colours of Telegram's own settings; the dark ones lean to the blue of the night photo.
 struct PingoStyle {
     let isDark: Bool
     var suffix: String { return self.isDark ? "dark" : "light" }
-    var backdrop: UIColor { return self.isDark ? .black : color(0xefeff4) }
-    var card: UIColor { return self.isDark ? color(0x1c1c1e) : .white }
-    var pressed: UIColor { return self.isDark ? color(0x2c2c2e) : color(0xe5e5ea) }
+    var backdrop: UIColor { return self.isDark ? color(0x152a45) : color(0xcfe0ec) }
+    var card: UIColor { return self.isDark ? color(0x162238) : .white }
+    var pressed: UIColor { return self.isDark ? color(0x24324c) : color(0xe5e5ea) }
     var text: UIColor { return self.isDark ? .white : .black }
-    var secondary: UIColor { return self.isDark ? color(0x98989f) : color(0x6b6b70) }
-    var line: UIColor { return self.isDark ? color(0x343437) : color(0xdcdce1) }
+    var secondary: UIColor { return self.isDark ? color(0xa3b1c6) : color(0x6b6b70) }
+    var line: UIColor { return self.isDark ? color(0x2c3a54) : color(0xdcdce1) }
     var accent: UIColor { return self.isDark ? color(0x3e9bff) : color(0x0079e6) }
-    var switchOff: UIColor { return self.isDark ? color(0x48484c) : color(0xdcdce1) }
+    var switchOff: UIColor { return self.isDark ? color(0x4a5973) : color(0xdcdce1) }
     var switchOn: UIColor { return color(0x34c759) }
 }
 
-extension UILabel {
-    /// The small grey heading above a card.
-    static func pingoHeading(_ text: String? = nil) -> UILabel {
-        let label = UILabel()
-        label.text = text
-        label.font = .systemFont(ofSize: 15, weight: .medium)
-        label.accessibilityTraits = .header
-        return label
+/// Words that stand on the photo: a heading above a card or a note below it, on a small plate like the dates in chats.
+final class PingoPlateLabel: UIView {
+    private let label = UILabel()
+
+    var text: String? {
+        get { return self.label.text }
+        set { self.label.text = newValue }
+    }
+
+    /// A note takes as many lines as it needs.
+    init(heading: Bool, _ text: String? = nil) {
+        super.init(frame: .zero)
+        self.isUserInteractionEnabled = false
+        self.layer.cornerRadius = 14
+        self.layer.cornerCurve = .continuous
+        self.label.text = text
+        self.label.font = .systemFont(ofSize: heading ? 15 : 14, weight: heading ? .medium : .regular)
+        self.label.numberOfLines = heading ? 1 : 0
+        if heading {
+            self.label.accessibilityTraits = .header
+        }
+        self.addSubview(self.label)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    func apply(style: PingoStyle) {
+        self.backgroundColor = style.card.withAlphaComponent(0.86)
+        self.label.textColor = style.isDark ? style.secondary : style.text
+    }
+
+    /// Puts it over a card's left side, no wider than the card, and returns where it ends.
+    func place(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
+        let fit = self.label.sizeThatFits(CGSize(width: width - 24, height: .greatestFiniteMagnitude))
+        let size = CGSize(width: min(ceil(fit.width), width - 24), height: ceil(fit.height))
+        self.label.frame = CGRect(x: 12, y: 5, width: size.width, height: size.height)
+        self.frame = CGRect(x: x + 6, y: y, width: size.width + 24, height: size.height + 10)
+        return self.frame.maxY
     }
 }
 
