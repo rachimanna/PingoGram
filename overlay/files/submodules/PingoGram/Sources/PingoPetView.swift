@@ -2,10 +2,13 @@ import UIKit
 
 /// Draws Pingo and passes the finger to him. All he does is decided in Rust (`PingoPet`).
 public final class PingoPetView: UIView {
+    /// How big he is. Everything of his is measured at 1 and shrunk together, so his step still matches his feet.
+    private static let scale: CGFloat = 0.85
     private static let side: CGFloat = 100
     private static let feet = CGPoint(x: 50, y: 87)
     private static let columns = 16, rows = 13, restFrame = 24
 
+    private let world = UIView()
     private let shadow = CAGradientLayer()
     private let sprite = CALayer()
     private let grip = UIView()
@@ -35,15 +38,18 @@ public final class PingoPetView: UIView {
         self.sprite.bounds = CGRect(x: 0, y: 0, width: PingoPetView.side, height: PingoPetView.side)
         self.sprite.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         self.sprite.isHidden = true
-        self.layer.addSublayer(self.shadow)
-        self.layer.addSublayer(self.sprite)
+        self.world.layer.anchorPoint = .zero
+        self.world.transform = CGAffineTransform(scaleX: PingoPetView.scale, y: PingoPetView.scale)
+        self.addSubview(self.world)
+        self.world.layer.addSublayer(self.shadow)
+        self.world.layer.addSublayer(self.sprite)
 
         self.grip.bounds = CGRect(x: 0, y: 0, width: 80, height: 90)
         self.grip.isAccessibilityElement = true
         self.grip.accessibilityLabel = "Пингвин Pingo"
         self.grip.accessibilityTraits = .button
         self.grip.isHidden = true
-        self.addSubview(self.grip)
+        self.world.addSubview(self.grip)
         self.grab.minimumPressDuration = 0
         self.grab.allowableMovement = .greatestFiniteMagnitude
         self.grab.addTarget(self, action: #selector(self.onGrab(_:)))
@@ -55,7 +61,6 @@ public final class PingoPetView: UIView {
             }
             withoutAnimation {
                 self.sprite.contents = sheet
-                self.sprite.isHidden = false
             }
             self.grip.isHidden = false
             self.isLoaded = true
@@ -71,7 +76,7 @@ public final class PingoPetView: UIView {
     }
 
     override public func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        return !self.grip.isHidden && self.grip.frame.contains(point)
+        return !self.grip.isHidden && self.grip.frame.contains(self.convert(point, to: self.world))
     }
 
     override public func accessibilityElementCount() -> Int { return 1 }
@@ -83,12 +88,15 @@ public final class PingoPetView: UIView {
         }
         let changed = ledges != self.ledges || size != self.bounds.size
         self.frame = CGRect(origin: .zero, size: size)
+        let scale = PingoPetView.scale, room = CGSize(width: size.width / scale, height: size.height / scale), shelves = ledges.map { $0 / scale }
+        self.world.bounds = CGRect(origin: .zero, size: room)
+        self.world.center = .zero
         if let pet = self.pet {
             if changed {
-                pet.layout(size: size, ledges: ledges)
+                pet.layout(size: room, ledges: shelves)
             }
         } else {
-            self.pet = PingoPet(size: size, ledges: ledges)
+            self.pet = PingoPet(size: room, ledges: shelves)
         }
         self.ledges = ledges
         if self.link == nil && changed {
@@ -156,6 +164,8 @@ public final class PingoPetView: UIView {
                 let w = 1 / CGFloat(PingoPetView.columns), h = 1 / CGFloat(PingoPetView.rows)
                 self.sprite.contentsRect = CGRect(x: CGFloat(pose.frame % PingoPetView.columns) * w, y: CGFloat(pose.frame / PingoPetView.columns) * h, width: w, height: h)
             }
+            // Only now: before its first frame the picture is the whole sheet.
+            self.sprite.isHidden = false
             let center = CGPoint(x: pose.feet.x, y: pose.feet.y - PingoPetView.feet.y + PingoPetView.side / 2)
             self.sprite.position = center
             var turn = CATransform3DMakeRotation(pose.degrees * .pi / 180, 0, 0, 1)
@@ -171,7 +181,7 @@ public final class PingoPetView: UIView {
     }
 
     @objc private func onGrab(_ recognizer: UILongPressGestureRecognizer) {
-        let point = recognizer.location(in: self), now = CACurrentMediaTime()
+        let point = recognizer.location(in: self.world), now = CACurrentMediaTime()
         switch recognizer.state {
         case .began:
             self.pressed = (now, point)

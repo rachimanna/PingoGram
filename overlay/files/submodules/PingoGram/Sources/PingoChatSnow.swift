@@ -1,0 +1,52 @@
+import UIKit
+
+/// Small snow between the wallpaper and the messages. Its frame is the part of the chat with messages, so nothing
+/// falls on the keyboard. The flakes keep their own size and pace when the keyboard changes that frame.
+public final class PingoChatSnow: UIView {
+    private let snow = PingoSnowView(.chat)
+    private var isRunning = true
+
+    public static var isOn: Bool {
+        return PingoCore.shared?.isOn(.chatSnow) == true && !UIAccessibility.isReduceMotionEnabled
+    }
+
+    override public init(frame: CGRect) {
+        super.init(frame: frame)
+        self.isUserInteractionEnabled = false
+        self.accessibilityElementsHidden = true
+        self.clipsToBounds = true
+        self.addSubview(self.snow)
+        self.snow.setFalling(true)
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    /// `size` is the room without a keyboard.
+    public func update(size: CGSize, isDark: Bool) {
+        guard size.width > 0, size.height > 0 else {
+            return
+        }
+        self.snow.frame = CGRect(origin: .zero, size: size)
+        self.snow.update(size: size, style: PingoStyle(isDark: isDark))
+    }
+
+    /// Freezes the flakes where they are while another screen covers the chat, and lets them go on from there.
+    public func setRunning(_ running: Bool) {
+        guard self.isRunning != running else {
+            return
+        }
+        self.isRunning = running
+        let layer = self.snow.layer
+        if running {
+            let stopped = layer.timeOffset
+            layer.speed = 1
+            layer.timeOffset = 0
+            layer.beginTime = 0
+            layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - stopped
+        } else {
+            let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+            layer.speed = 0
+            layer.timeOffset = now
+        }
+    }
+}

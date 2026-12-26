@@ -49,14 +49,14 @@ pub unsafe extern "C" fn pingo_save(h: *const Pingo) -> bool {
     !bytes.is_empty() && guard(false, || store::save(&p.path, &bytes).is_ok())
 }
 
-/// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID.
+/// Switches: 0 keep deleted messages, 1 word filter, 2 chats under Face ID, 3 snow in chats.
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_get(h: *const Pingo, which: u32) -> bool {
-    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, _ => false }) }
+    unsafe { with(h, false, |s| match which { 0 => s.keep_deleted, 1 => s.filter_on, 2 => s.lock_on, 3 => s.chat_snow, _ => false }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_switch_set(h: *const Pingo, which: u32, on: bool) {
-    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, _ => {} }) }
+    unsafe { with(h, (), |s| match which { 0 => s.keep_deleted = on, 1 => s.filter_on = on, 2 => s.lock_on = on, 3 => s.chat_snow = on, _ => {} }) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn pingo_icon_get(h: *const Pingo) -> u32 { unsafe { with(h, 0, |s| s.icon) } }

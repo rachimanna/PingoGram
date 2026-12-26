@@ -23,4 +23,12 @@
 ## Авторы и лицензии
 
 - Код: GNU GPL версии 2 или новее, как у Telegram для iOS
-- 3D-модель пингвина: «African penguin (Spheniscus demersus) Low poly», автор Major, CC Attribution, [Sketchfab](https://sketchfab.com/3d-models/9e59070815fe451d93398e2ebdb9bb92)
+- 3D-модель пингвина: «African penguin (Spheniscus demersus) Low poly», автор Major, CC Attribution, [Sketchfab](https://sketchfab.com/3d-models/9e59070815fe451d93398e2ebdb9bb92). Добавлены шапка и шарф
+- Фотографии, все CC0, с Wikimedia Commons:
+  - северное сияние: Vincent Guth, [фото](https://commons.wikimedia.org/wiki/File:Polar_lights_over_dark_trees_(Unsplash).jpg)
+  - гора: Sam Ferrara, [фото](https://commons.wikimedia.org/wiki/File:Matterhorn_sunset_2016_(Unsplash).jpg)
+  - лес: Thomas Griesbeck, [фото](https://commons.wikimedia.org/wiki/File:Heavy_fog_above_a_forest_(Unsplash).jpg)
+  - море: Kamil Manka, [фото](https://commons.wikimedia.org/wiki/File:Ocean_waves_at_Karwia_beach_(Unsplash).jpg)
+  - озеро: Braxton Stuntz, [фото](https://commons.wikimedia.org/wiki/File:Ripples_on_a_mountain_lake_(Unsplash).jpg)
+  - зимний фон настроек: Michael Hacker, [фото](https://commons.wikimedia.org/wiki/File:Postalm_-_Austria_(Unsplash).jpg)
+- Снежинки: микрофотографии Уилсона Бентли, общественное достояние

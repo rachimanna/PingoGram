@@ -39,7 +39,7 @@ pub fn encode(s: &State) -> Vec<u8> {
     let u = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
     o.extend_from_slice(MAGIC);
     u(&mut o, VERSION);
-    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2);
+    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3);
     u(&mut o, s.icon);
     u(&mut o, s.tabs.bits());
     for list in [s.filter.rules(), s.replies.items()] {
@@ -76,7 +76,7 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
     }
     let mut s = State::default();
     let f = r.u32()?;
-    (s.keep_deleted, s.filter_on, s.lock_on) = (f & 1 != 0, f & 2 != 0, f & 4 != 0);
+    (s.keep_deleted, s.filter_on, s.lock_on, s.chat_snow) = (f & 1 != 0, f & 2 != 0, f & 4 != 0, f & 8 != 0);
     s.icon = r.u32()?;
     s.tabs = HiddenTabs::from_bits(r.u32()?);
     for _ in 0..r.u32()? {

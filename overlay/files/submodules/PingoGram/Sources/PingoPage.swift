@@ -6,7 +6,7 @@ public class PingoPage: UIView, UIScrollViewDelegate {
 
     let scroll = UIScrollView()
     private let background = UIImageView()
-    private let snow = PingoSnowView()
+    private let snow = PingoSnowView(.page)
     private let back = PingoGlassView(radius: 22)
     private let backButton = UIButton(type: .system)
     private let titleLabel = UILabel()
@@ -130,6 +130,7 @@ public final class PingoSettingsPage: PingoPage {
     public enum Destination {
         case filterWords
         case replies
+        case icon
     }
 
     public var open: ((Destination) -> Void)?
@@ -139,7 +140,6 @@ public final class PingoSettingsPage: PingoPage {
     private let core: PingoCore
     private let cards = [PingoCardView(), PingoCardView(), PingoCardView()]
     private var lockNote: String?
-    private let credit = UILabel()
 
     public init(core: PingoCore, isDark: Bool) {
         self.core = core
@@ -147,11 +147,6 @@ public final class PingoSettingsPage: PingoPage {
         for card in self.cards {
             self.addGlass(card)
         }
-        // Asked for by the licence of the penguin model.
-        self.credit.text = "3D-модель пингвина: Major, CC Attribution"
-        self.credit.font = .systemFont(ofSize: 12)
-        self.credit.textAlignment = .center
-        self.scroll.addSubview(self.credit)
         self.scroll.addSubview(self.pet)
         self.scroll.panGestureRecognizer.require(toFail: self.pet.grabRecognizer)
         self.scroll.delaysContentTouches = false
@@ -173,21 +168,21 @@ public final class PingoSettingsPage: PingoPage {
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         let models: [[PingoRow]] = [
             [
-                PingoRow(title: "Удалённые сообщения", subtitle: "Остаются в чате подо льдом", trailing: .toggle(core.isOn(.keepDeleted))),
+                PingoRow(title: "Удалённые сообщения", subtitle: "Остаются в чате под снегом", trailing: .toggle(core.isOn(.keepDeleted))),
                 PingoRow(title: "Фильтр по словам", subtitle: words == 0 ? "Прячет сообщения с этими словами" : "Слов в списке: \(words)", trailing: .toggle(core.isOn(.wordFilter)), opens: true),
                 PingoRow(title: "Быстрые ответы", trailing: .link("\(core.replies.count)"), opens: true),
             ],
             [PingoRow(title: "Чаты под Face ID", subtitle: self.lockNote ?? (core.isOn(.chatLock) ? "Чтобы закрыть чат, задержите на нём палец в списке чатов" : "Выбранные чаты откроете только вы"), trailing: .toggle(core.isOn(.chatLock)))],
             [
+                PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
-                PingoRow(title: "Иконка приложения", trailing: .link("Чёрная"), isEnabled: false),
+                PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
             ],
         ]
-        self.credit.textColor = self.style.secondary
         for (c, card) in self.cards.enumerated() {
             card.update(models[c], style: self.style, animated: animated) { r, row in
                 row.onToggle = { [weak self] on in self?.toggled(c, r, on) }
-                row.onOpen = { [weak self] in self?.open?(r == 1 ? .filterWords : .replies) }
+                row.onOpen = { [weak self] in self?.open?(c == 2 ? .icon : r == 1 ? .filterWords : .replies) }
             }
         }
         self.relayout()
@@ -216,6 +211,8 @@ public final class PingoSettingsPage: PingoPage {
                 self.reload(animated: true)
             }
             return
+        case (2, 0):
+            self.core.set(.chatSnow, on: on)
         default:
             for tab in PingoCore.Tab.allCases {
                 self.core.setHidden(on, tab)
@@ -227,7 +224,7 @@ public final class PingoSettingsPage: PingoPage {
 
     override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat, screen: CGSize) -> CGFloat {
         // Room above the first card for Pingo to walk in.
-        var y = y + 96
+        var y = y + 84
         var ledges: [CGFloat] = []
         for card in self.cards {
             let height = card.layout(width: width)
@@ -235,9 +232,8 @@ public final class PingoSettingsPage: PingoPage {
             ledges.append(y + 1)
             y += height + 36
         }
-        self.credit.frame = CGRect(x: x, y: y - 24, width: width, height: 16)
         self.pet.update(size: CGSize(width: screen.width, height: max(screen.height, y)), ledges: ledges)
         self.scroll.bringSubviewToFront(self.pet)
-        return y - 8
+        return y - 28
     }
 }

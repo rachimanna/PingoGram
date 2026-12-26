@@ -22,6 +22,7 @@ pub struct State {
     pub keep_deleted: bool,
     pub filter_on: bool,
     pub lock_on: bool,
+    pub chat_snow: bool,
     pub icon: u32,
     pub filter: WordFilter,
     pub replies: QuickReplies,

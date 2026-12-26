@@ -17,6 +17,10 @@ ROOT_TABS = "submodules/TelegramUI/Sources/TelegramRootController.swift"
 CHAT_MENU = "submodules/ChatListUI/Sources/ChatContextMenus.swift"
 HISTORY = "submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift"
 REPLAY = "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift"
+SPLASH = "submodules/AuthorizationUI/Sources/AuthorizationSequenceSplashController.swift"
+BACKGROUND = "submodules/ChatMessageBackground/"
+BUBBLE = "submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/"
+CHAT = "submodules/TelegramUI/Sources/ChatControllerNode.swift"
 STATUS = "submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/"
 
 # (file, old text, new text, how many times the old text occurs)
@@ -24,8 +28,30 @@ EDITS = [
     # --- Name and icon
     (BUILD, "    <key>CFBundleDisplayName</key>\n    <string>Telegram</string>\n    <key>CFBundleIdentifier</key>\n    <string>{telegram_bundle_id}</string>\n    <key>CFBundleName</key>\n    <string>Telegram</string>",
             "    <key>CFBundleDisplayName</key>\n    <string>PingoGram</string>\n    <key>CFBundleIdentifier</key>\n    <string>{telegram_bundle_id}</string>\n    <key>CFBundleName</key>\n    <string>PingoGram</string>", 1),
-    # Telegram's alternate icons carry its logo, so none of them ship.
-    (BUILD, "    alternate_icons = [\n        \":{}\".format(name) for name in alternate_icon_folders\n    ],\n", "", 1),
+    # Telegram's alternate icons carry its logo; Pingo's take their place.
+    (BUILD, """alternate_icon_folders = [
+    "BlackIcon",
+    "BlackClassicIcon",
+    "BlackFilledIcon",
+    "BlueIcon",
+    "BlueClassicIcon",
+    "BlueFilledIcon",
+    "WhiteFilledIcon",
+    "New1",
+    "New2",
+    "Premium",
+    "PremiumBlack",
+    "PremiumTurbo",
+]
+""",
+            """alternate_icon_folders = [
+    "PingoWhite",
+    "PingoAurora",
+    "PingoSunset",
+    "PingoForest",
+    "PingoPenguin",
+]
+""", 1),
     (APP, "                return icons\n            } else {", "                return icons.filter { _ in false }\n            } else {", 1),
 
     # --- Works with any signature
@@ -144,7 +170,403 @@ EDITS = [
     (STATUS + "BUILD", "    deps = [\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", "    deps = [\n        \"//submodules/PingoGram\",\n        \"//submodules/AsyncDisplayKit\",\n        \"//submodules/TelegramCore\",\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "import AccountContext\n", "import AccountContext\nimport PingoGram\n", 1),
     (STATUS + "Sources/StringForMessageTimestampStatus.swift", "    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n",
-     "    if PingoCore.shared?.deletionTime(peer: message.id.peerId.toInt64(), space: message.id.namespace, id: message.id.id) != nil {\n        dateText = \"\\u{2744}\\u{FE0E} удалено \\(dateText)\"\n    }\n\n    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n", 1),
+     "    if let pingoMelted = PingoCore.shared?.deletionTime(peer: message.id.peerId.toInt64(), space: message.id.namespace, id: message.id.id) {\n        // The invisible first character tells the time label to put the penguin before it.\n        return \"\\u{2063}растаяло в \\(stringForMessageTimestamp(timestamp: Int32(pingoMelted), dateTimeFormat: dateTimeFormat))\"\n    }\n\n    if let repeatPeriod = message.scheduleRepeatPeriod {\n        let repeatString: String\n", 1),
+
+    # --- The first screen: nature photos instead of Telegram's tour
+    (SPLASH, "import RMIntro\n",
+     "import PingoGram\n", 1),
+    (SPLASH, "    private let controller: RMIntroViewController\n",
+     "    private let welcomeView = PingoWelcomeView()\n", 1),
+    (SPLASH, "    private let startButton: SolidRoundedButtonNode\n    \n",
+     "", 1),
+    (SPLASH, """        let suggestedLocalization = self.suggestedLocalization
+        
+        let localizationSignal = SSignal(generator: { subscriber in
+            let disposable = suggestedLocalization.get().start(next: { localization in
+                guard let localization = localization else {
+                    return
+                }
+                
+                var continueWithLanguageString: String = "Continue"
+                for entry in localization.extractedEntries {
+                    switch entry {
+                        case let .string(key, value):
+                            if key == "Login.ContinueWithLocalization" {
+                                continueWithLanguageString = value
+                            }
+                        default:
+                            break
+                    }
+                }
+                
+                if let available = localization.availableLocalizations.first, available.languageCode != "en" {
+                    let value = TGSuggestedLocalization(info: TGAvailableLocalization(title: available.title, localizedTitle: available.localizedTitle, code: available.languageCode), continueWithLanguageString: continueWithLanguageString, chooseLanguageString: "Choose Language", chooseLanguageOtherString: "Choose Language", englishLanguageNameString: "English")
+                    subscriber.putNext(value)
+                }
+            }, completed: {
+                subscriber.putCompletion()
+            })
+            
+            return SBlockDisposable(block: {
+                disposable.dispose()
+            })
+        })
+        
+        self.controller = RMIntroViewController(backgroundColor: theme.list.plainBackgroundColor, primaryColor: theme.list.itemPrimaryTextColor, buttonColor: theme.intro.startButtonColor, accentColor: theme.list.itemAccentColor, regularDotColor: theme.intro.dotColor, highlightedDotColor: theme.list.itemAccentColor, suggestedLocalizationSignal: localizationSignal)
+        
+        // The tour is shown in English (it reads the en bundle); the page indicator's VoiceOver label follows it.
+        self.controller.pageAccessibilityLabel = defaultPresentationStrings.VoiceOver_Common_Page
+        self.controller.pageAccessibilityValue = { page, count in
+            return defaultPresentationStrings.Items_NOfM("\\(page)", "\\(count)").string
+        }
+
+        self.startButton = SolidRoundedButtonNode(title: "Start Messaging", theme: SolidRoundedButtonTheme(theme: theme), glass: false, height: 50.0, cornerRadius: 50.0 * 0.5, isShimmering: true)
+        self.startButton.accessibilityIdentifier = "Auth.Welcome.StartButton"
+
+""",
+     "", 1),
+    (SPLASH, "        self.statusBar.statusBarStyle = theme.intro.statusBarStyle.style\n",
+     "        self.statusBar.statusBarStyle = .White\n", 1),
+    (SPLASH, """        self.controller.startMessaging = { [weak self] in
+            self?.activateLocalization("en")
+        }
+        self.controller.startMessagingInAlternativeLanguage = { [weak self] code in
+            if let code = code {
+                self?.activateLocalization(code)
+            }
+        }
+        
+        self.startButton.pressed = { [weak self] in
+            self?.activateLocalization("en")
+        }
+        
+        self.controller.createStartButton = { [weak self] width in
+            let _ = self?.startButton.updateLayout(width: width, transition: .immediate)
+            return self?.startButton.view
+        }
+""",
+     """        self.welcomeView.start = { [weak self] code in
+            self?.activateLocalization(code)
+        }
+""", 1),
+    (SPLASH, """        self.displayNodeDidLoad()
+    }
+    
+    func animateIn() {
+        self.controller.animateIn()
+    }
+    
+    // The intro view may sit in a band (iPhone Duo's side strip, see introFrame(layout:)); these frames are
+    // handed to the next screen's node, which fills the window, so they are offset out of the intro view.
+    var buttonFrame: CGRect {
+        return self.startButton.frame.offsetBy(dx: self.controller.defaultFrame.minX, dy: self.controller.defaultFrame.minY)
+    }
+    
+    var buttonTitle: String {
+        return self.startButton.title ?? ""
+    }
+    
+    var animationSnapshot: UIView? {
+        let snapshotView: UIView? = self.controller.createAnimationSnapshot()
+        guard let snapshot = snapshotView else {
+            return nil
+        }
+        snapshot.frame = snapshot.frame.offsetBy(dx: self.controller.defaultFrame.minX, dy: self.controller.defaultFrame.minY)
+        return snapshot
+    }
+    
+    var textSnaphot: UIView? {
+        let snapshotView: UIView? = self.controller.createTextSnapshot()
+        guard let snapshot = snapshotView else {
+            return nil
+        }
+        snapshot.frame = snapshot.frame.offsetBy(dx: self.controller.defaultFrame.minX, dy: self.controller.defaultFrame.minY)
+        return snapshot
+    }
+    
+    // iPhone Duo: beside a side strip the intro (logo, pages, Start Messaging) keeps to the band between the
+    // side insets, centered on the full width on the unfolded screen (authorizationContentBand). With equal insets
+    // (every other phone) it fills the window as before.
+    private func introFrame(layout: ContainerViewLayout) -> CGRect {
+        let (bandMinX, bandWidth) = authorizationContentBand(layout: layout)
+        return CGRect(origin: CGPoint(x: bandMinX, y: 0.0), size: CGSize(width: bandWidth, height: layout.size.height))
+    }
+    
+    private func addControllerIfNeeded() {
+        if !self.controller.isViewLoaded || self.controller.view.superview == nil {
+            self.displayNode.view.addSubview(self.controller.view)
+            if let layout = self.validLayout {
+                controller.view.frame = self.introFrame(layout: layout)
+            }
+            self.controller.viewDidAppear(false)
+        }
+    }
+    
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.addControllerIfNeeded()
+        self.controller.viewWillAppear(false)
+    }
+    
+    public override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        
+        controller.viewDidAppear(animated)
+    }
+    
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        
+        controller.viewWillDisappear(animated)
+    }
+    
+    public override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        
+        controller.viewDidDisappear(animated)
+    }
+    
+    public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        
+        self.validLayout = layout
+        let controllerFrame = self.introFrame(layout: layout)
+        self.controller.defaultFrame = controllerFrame
+        
+        self.controllerNode.containerLayoutUpdated(layout, navigationBarHeight: 0.0, transition: transition)
+        
+        self.addControllerIfNeeded()
+        if case .immediate = transition {
+            self.controller.view.frame = controllerFrame
+        } else {
+            UIView.animate(withDuration: 0.3, animations: {
+                self.controller.view.frame = controllerFrame
+            })
+        }
+    }
+    
+""",
+     """        self.displayNode.view.addSubview(self.welcomeView)
+        self.displayNodeDidLoad()
+    }
+    
+    func animateIn() {
+    }
+    
+    var buttonFrame: CGRect {
+        return self.welcomeView.pressedButton.frame
+    }
+    
+    var buttonTitle: String {
+        return self.welcomeView.pressedButton.title
+    }
+    
+    private lazy var leavingViews = self.welcomeView.leavingViews()
+    
+    var animationSnapshot: UIView? {
+        self.leavingViews = self.welcomeView.leavingViews()
+        return self.leavingViews.logo
+    }
+    
+    var textSnaphot: UIView? {
+        return self.leavingViews.rest
+    }
+    
+    public override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        self.welcomeView.setVisible(true)
+    }
+    
+    public override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        self.welcomeView.setVisible(false)
+    }
+    
+    public override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
+        super.containerLayoutUpdated(layout, transition: transition)
+        
+        self.validLayout = layout
+        self.controllerNode.containerLayoutUpdated(layout, navigationBarHeight: 0.0, transition: transition)
+        self.welcomeView.frame = CGRect(origin: CGPoint(), size: layout.size)
+        self.welcomeView.update(size: layout.size, insets: UIEdgeInsets(top: layout.statusBarHeight ?? layout.intrinsicInsets.top, left: layout.safeInsets.left, bottom: layout.intrinsicInsets.bottom, right: layout.safeInsets.right))
+    }
+    
+""", 1),
+    (SPLASH, "            strongSelf.controller.isEnabled = false\n            strongSelf.startButton.alpha = 0.6\n",
+     "            strongSelf.welcomeView.isBusy = true\n", 1),
+    (SPLASH, "TelegramEngineUnauthorized(account: strongSelf.account).localization.downloadAndApplyLocalization(accountManager: accountManager, languageCode: code).start(completed: {",
+     """(TelegramEngineUnauthorized(account: strongSelf.account).localization.downloadAndApplyLocalization(accountManager: accountManager, languageCode: code)
+            |> `catch` { _ -> Signal<Void, NoError> in
+                return .complete()
+            }
+            |> timeout(12.0, queue: Queue.mainQueue(), alternate: .complete())).start(completed: {""", 1),
+    (SPLASH, "                    self?.controller.isEnabled = true\n                    self?.startButton.alpha = 1.0\n",
+     "                    self?.welcomeView.isBusy = false\n", 1),
+    ("submodules/AuthorizationUI/BUILD", "        \"//submodules/RMIntro:RMIntro\",\n",
+     "        \"//submodules/PingoGram:PingoGram\",\n", 1),
+
+    # --- The badge behind the camera cutout
+    (APP, "            presentationDataPromise.set(sharedContext.presentationData)\n",
+     """            presentationDataPromise.set(sharedContext.presentationData)
+            if let window = self.window {
+                pingoShowBadge(window: window, presentationData: sharedContext.presentationData)
+            }
+""", 1),
+
+    # --- Snow on deleted messages
+    (BACKGROUND + "BUILD", "    	\"//submodules/AppBundle:AppBundle\",\n",
+     """    	"//submodules/AppBundle:AppBundle",
+        "//submodules/PingoGram:PingoGram",
+""", 1),
+    (BACKGROUND + "Sources/ChatMessageBackground.swift", "public class ChatMessageBackground: ASDisplayNode {\n",
+     """/// A deleted message, with snow on it.
+public struct PingoSnowCap: Equatable {
+    public let message: String
+    public let deletedAt: Int32
+    public let isDark: Bool
+
+    public init(message: String, deletedAt: Int32, isDark: Bool) {
+        self.message = message
+        self.deletedAt = deletedAt
+        self.isDark = isDark
+    }
+}
+
+public class ChatMessageBackground: ASDisplayNode {
+    public var pingoSqueeze: ((CAAnimation) -> Void)?
+    private var pingoCapView: PingoSnowCapView?
+    public var pingoCap: PingoSnowCap? {
+        didSet {
+            if self.pingoCap != nil || oldValue != nil {
+                self.updatePingoCap()
+            }
+        }
+    }
+
+    private func updatePingoCap() {
+        guard let cap = self.pingoCap, let imageFrame = self.imageFrame, let type = self.type, let graphics = self.graphics, let shape = bubbleMaskForType(type, graphics: graphics) else {
+            self.pingoCapView?.removeFromSuperview()
+            self.pingoCapView = nil
+            return
+        }
+        let view: PingoSnowCapView
+        if let current = self.pingoCapView {
+            view = current
+        } else {
+            view = PingoSnowCapView()
+            view.squeeze = { [weak self] animation in
+                self?.pingoSqueeze?(animation)
+            }
+            self.pingoCapView = view
+        }
+        // Reading `view` first makes the bubble's own picture, which has to stay below.
+        self.view.addSubview(view)
+        view.update(size: imageFrame.insetBy(dx: 1.0, dy: 1.0).size, shape: shape, isDark: cap.isDark, message: cap.message, deletedAt: cap.deletedAt)
+    }
+
+""", 1),
+    (BACKGROUND + "Sources/ChatMessageBackground.swift", """        self.updateTearMask(size: size, animation: .None)
+    }
+
+    public func updateLayout""",
+     """        self.updateTearMask(size: size, animation: .None)
+        if self.pingoCap != nil {
+            self.updatePingoCap()
+        }
+    }
+
+    public func updateLayout""", 1),
+    (BACKGROUND + "Sources/ChatMessageBackground.swift", """        self.updateTearMask(size: size, animation: transition)
+    }
+
+    public func setMaskMode""",
+     """        self.updateTearMask(size: size, animation: transition)
+        if self.pingoCap != nil {
+            self.updatePingoCap()
+        }
+    }
+
+    public func setMaskMode""", 1),
+    (BACKGROUND + "Sources/ChatMessageBackground.swift", "import WallpaperBackgroundNode\n",
+     "import WallpaperBackgroundNode\nimport PingoGram\n", 1),
+    (BUBBLE + "BUILD", """    deps = [
+        "//submodules/AsyncDisplayKit",
+        "//submodules/Display",
+""",
+     """    deps = [
+        "//submodules/PingoGram",
+        "//submodules/AsyncDisplayKit",
+        "//submodules/Display",
+""", 1),
+    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "import ChatMessageBackground\n",
+     "import ChatMessageBackground\nimport PingoGram\n", 1),
+    (BUBBLE + "Sources/ChatMessageBubbleItemNode.swift", "        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill\n",
+     """        if strongSelf.backgroundNode.pingoSqueeze == nil {
+            strongSelf.backgroundNode.pingoSqueeze = { [weak strongSelf] animation in
+                strongSelf?.mainContextSourceNode.contentNode.layer.add(animation, forKey: "pingoSqueeze")
+            }
+        }
+        let pingoId = item.message.id
+        strongSelf.backgroundNode.pingoCap = PingoCore.shared?.deletionTime(peer: pingoId.peerId.toInt64(), space: pingoId.namespace, id: pingoId.id).map { time in
+            return PingoSnowCap(message: "\\(pingoId.peerId.toInt64()):\\(pingoId.namespace):\\(pingoId.id)", deletedAt: Int32(time), isDark: item.presentationData.theme.theme.overallDarkAppearance)
+        }
+        strongSelf.backgroundWallpaperNode.solidFill = bubbleFill
+""", 1),
+    (STATUS + "Sources/ChatMessageDateAndStatusNode.swift", "import AccountContext\n",
+     "import AccountContext\nimport PingoGram\n", 1),
+    (STATUS + "Sources/ChatMessageDateAndStatusNode.swift", "            var updatedDateText = arguments.dateText\n",
+     """            let pingoMelted = arguments.dateText.hasPrefix("\\u{2063}")
+            if pingoMelted && arguments.replyCount == 0 {
+                repliesImage = PingoSnowCapView.mark(dateColor)
+            }
+            var updatedDateText = arguments.dateText
+""", 1),
+    (STATUS + "Sources/ChatMessageDateAndStatusNode.swift", "            } else if arguments.isPinned {\n                reactionInset += 12.0\n",
+     "            } else if arguments.isPinned || pingoMelted {\n                reactionInset += 12.0\n", 1),
+
+    # --- Snow in chats, between the wallpaper and the messages
+    (CHAT, "import TabBarLayout\n", "import TabBarLayout\nimport PingoGram\n", 1),
+    (CHAT, "    private var isInFocus: Bool = false\n    func inFocusUpdated(isInFocus: Bool) {\n        self.isInFocus = isInFocus\n",
+     """    private var pingoSnow: PingoChatSnow?
+    private var pingoSnowArea: (area: CGRect, height: CGFloat)?
+
+    /// `area` is where the messages are; `height` is how tall it is without a keyboard.
+    private func updatePingoSnow(area: CGRect, height: CGFloat, transition: ContainedViewLayoutTransition) {
+        self.pingoSnowArea = (area, height)
+        guard PingoChatSnow.isOn, self.ownsBackgroundNode, self.containerNode == nil, area.width > 0.0, area.height > 0.0, let parent = self.historyNodeContainer.view.superview else {
+            self.pingoSnow?.removeFromSuperview()
+            self.pingoSnow = nil
+            return
+        }
+        let snow: PingoChatSnow
+        if let current = self.pingoSnow {
+            snow = current
+            transition.updateFrame(view: snow, frame: area)
+        } else {
+            guard self.isInFocus else {
+                return
+            }
+            snow = PingoChatSnow(frame: area)
+            self.pingoSnow = snow
+        }
+        if snow.superview !== parent {
+            parent.insertSubview(snow, belowSubview: self.historyNodeContainer.view)
+        }
+        snow.update(size: CGSize(width: area.width, height: height), isDark: self.chatPresentationInterfaceState.theme.overallDarkAppearance)
+        snow.setRunning(self.isInFocus)
+    }
+
+    private var isInFocus: Bool = false
+    func inFocusUpdated(isInFocus: Bool) {
+        self.isInFocus = isInFocus
+        if let (area, height) = self.pingoSnowArea {
+            self.updatePingoSnow(area: area, height: height, transition: .immediate)
+        }
+""", 1),
+    (CHAT, "        transition.updateFrame(node: self.contentDimNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: apparentInputBackgroundFrame.origin.y)))\n",
+     """        transition.updateFrame(node: self.contentDimNode, frame: CGRect(origin: CGPoint(x: 0.0, y: 0.0), size: CGSize(width: layout.size.width, height: apparentInputBackgroundFrame.origin.y)))
+        self.updatePingoSnow(area: CGRect(x: 0.0, y: navigationBarHeight, width: layout.size.width, height: apparentInputBackgroundFrame.origin.y - navigationBarHeight), height: layout.size.height - navigationBarHeight, transition: transition)
+""", 1),
 ]
 
 APPEND = {

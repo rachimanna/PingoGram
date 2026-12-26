@@ -46,7 +46,7 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
     t.set(Tab::Calls, false); assert!(t.is_hidden(Tab::Contacts) && !t.is_hidden(Tab::Calls));
 }
 fn sample() -> State {
-    let mut s = State { keep_deleted: true, lock_on: true, icon: 2, ..Default::default() };
+    let mut s = State { keep_deleted: true, lock_on: true, chat_snow: true, icon: 2, ..Default::default() };
     s.filter.add("казино*"); s.filter.add("🎰"); s.replies.add("Перезвоню 👍\nпозже"); s.lock.set(-100123, true); s.tabs.set(Tab::Calls, true);
     for i in 0..50 { s.deleted.mark(Key { peer: 5 << 33, space: 0, id: i }, 1_766_000_000 + i); } s
 }

@@ -15,9 +15,6 @@ public let pingoSettingsIcon: UIImage? = getAppBundle().path(forResource: "pingo
 public let pingoTabsChanged = Notification.Name("PingoTabsChanged")
 
 public func pingoSettingsController(context: AccountContext) -> ViewController {
-    PingoAssets.url = { name, type in
-        return getAppBundle().path(forResource: name, ofType: type).map { URL(fileURLWithPath: $0) }
-    }
     return PingoScreen(context: context, kind: .settings)
 }
 
@@ -25,6 +22,7 @@ private final class PingoScreen: ViewController {
     enum Kind {
         case settings
         case list(PingoListPage.Kind)
+        case icon
     }
 
     private let context: AccountContext
@@ -73,14 +71,16 @@ private final class PingoScreen: ViewController {
                     guard let self, let navigationController = self.navigationController as? NavigationController else {
                         return
                     }
-                    let kind: PingoListPage.Kind
+                    let kind: Kind
                     switch destination {
                     case .filterWords:
-                        kind = .filterWords
+                        kind = .list(.filterWords)
                     case .replies:
-                        kind = .replies
+                        kind = .list(.replies)
+                    case .icon:
+                        kind = .icon
                     }
-                    navigationController.pushViewController(PingoScreen(context: self.context, kind: .list(kind)))
+                    navigationController.pushViewController(PingoScreen(context: self.context, kind: kind))
                 }
                 settings.tabsChanged = {
                     NotificationCenter.default.post(name: pingoTabsChanged, object: nil)
@@ -88,6 +88,8 @@ private final class PingoScreen: ViewController {
                 page = settings
             case let .list(kind):
                 page = PingoListPage(core: core, kind: kind, isDark: self.isDark)
+            case .icon:
+                page = PingoIconPage(isDark: self.isDark)
             }
             page.onBack = { [weak self] in
                 self?.dismiss()

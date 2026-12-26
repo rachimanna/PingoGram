@@ -7,6 +7,7 @@ public final class PingoCore: @unchecked Sendable {
         case keepDeleted = 0
         case wordFilter = 1
         case chatLock = 2
+        case chatSnow = 3
     }
 
     public enum Tab: UInt32, CaseIterable, Sendable {

@@ -5,10 +5,15 @@ import TelegramCore
 import AccountContext
 import PresentationDataUtils
 import TelegramPresentationData
+import AppBundle
+import SwiftSignalKit
 import PingoGram
 
 /// Connects the parts of Telegram that cannot see PingoGram. Called once, right after its settings are opened.
 func pingoConnect() {
+    PingoAssets.url = { name, type in
+        return getAppBundle().path(forResource: name, ofType: type).map { URL(fileURLWithPath: $0) }
+    }
     PingoDeletedMessages.current = PingoDeletedMessages(shouldKeep: { isSecretChat, isDisappearing, isMine, isAutoDelete in
         guard let core = PingoCore.shared else {
             return false
@@ -24,6 +29,15 @@ func pingoConnect() {
             return nil
         }
         return (peer: old.peer, namespace: old.space, id: old.id)
+    })
+}
+
+/// Puts the badge behind the camera cutout; it follows the chosen theme.
+func pingoShowBadge(window: UIWindow, presentationData: Signal<PresentationData, NoError>) {
+    let badge = PingoBadgeView(window: window)
+    let _ = (presentationData
+    |> deliverOnMainQueue).start(next: { [weak badge] presentationData in
+        badge?.setDark(presentationData.theme.overallDarkAppearance)
     })
 }
 
