@@ -39,15 +39,15 @@ public final class PingoUpdateOffer: NSObject {
         guard let navigation = self.navigation, let window = self.context.sharedContext.mainWindow else {
             return
         }
-        let alert = UIAlertController(title: "Вышло обновление PingoGram", message: "Сборка \(version.build). Чаты и настройки останутся, если поставить её поверх этой, тем же способом.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Позже", style: .cancel, handler: { _ in PingoUpdate.later(version) }))
-        let update = UIAlertAction(title: "Обновить", style: .default, handler: { [weak navigation, context = self.context] _ in
+        let screen = PingoUpdateScreen(build: version.build)
+        screen.later = {
+            PingoUpdate.later(version)
+        }
+        screen.update = { [weak navigation, context = self.context] in
             PingoUpdate.later(version)
             navigation?.pushViewController(pingoUpdateController(context: context))
-        })
-        alert.addAction(update)
-        alert.preferredAction = update
-        window.presentNative(alert)
+        }
+        window.presentNative(screen)
     }
 }
 
