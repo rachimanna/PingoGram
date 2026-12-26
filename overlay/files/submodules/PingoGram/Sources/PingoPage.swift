@@ -132,6 +132,7 @@ public final class PingoSettingsPage: PingoPage {
         case seal
         case voice
         case update
+        case ghost
         case sessions
         case deletedMedia
     }
@@ -178,6 +179,7 @@ public final class PingoSettingsPage: PingoPage {
 
     override func reload(animated: Bool) {
         let core = self.core, words = core.filterRules.count
+        let ghosts = PingoCore.Feature.ghost.filter { core.isOn($0) }.count
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         var models: [[PingoRow]] = [
             [
@@ -189,6 +191,7 @@ public final class PingoSettingsPage: PingoPage {
             [
                 PingoRow(title: "Чаты под Face ID", subtitle: self.lockNote ?? (core.isOn(.chatLock) ? "Чтобы закрыть чат, задержите на нём палец в списке чатов" : "Откроете только вы"), trailing: .toggle(core.isOn(.chatLock))),
                 PingoRow(title: "Сессии", subtitle: "Копии, перенос и боты", trailing: .link(""), opens: true),
+                PingoRow(title: "Режим призрака", subtitle: "Не в сети, не прочитано, не печатаете", trailing: .link(ghosts == 0 ? "Выключен" : ghosts == PingoCore.Feature.ghost.count ? "Включён" : "Частично"), opens: true),
             ],
             [
                 PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
@@ -244,8 +247,10 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.badge)
         case (3, _):
             self.open?(.voice)
-        case (1, _):
+        case (1, 1):
             self.open?(.sessions)
+        case (1, _):
+            self.open?(.ghost)
         default:
             self.open?(.icon)
         }
