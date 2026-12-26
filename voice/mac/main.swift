@@ -54,7 +54,7 @@ do {
 let begun = Date()
 let hasNetwork = PingoVoiceNet.shared.load()
 print("::notice::networks: \(hasNetwork), \(Date().timeIntervalSince(begun)) s")
-for voice in [PingoVoice.alina, .malysh, .dedushka, .monstr, .racia] {
+for voice in [PingoVoice.alina, .anime, .malysh, .dedushka, .monstr, .racia] {
     PingoVoice.choose(voice)
     let started = Date()
     guard let recorder = PingoVoiceRecorder(rate: rate) else { fatalError("no recorder") }

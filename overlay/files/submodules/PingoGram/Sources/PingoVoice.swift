@@ -6,14 +6,14 @@ import UIKit
 
 /// Whom the microphone can sound like. The numbers are kept in the settings file.
 public enum PingoVoice: UInt32, CaseIterable, Sendable {
-    case alina, vera, sonya, maxim, boris, timur, malysh, babushka, dedushka, geliy, monstr, demon, robot, prishelec, racia
+    case alina, vera, sonya, maxim, boris, timur, malysh, babushka, dedushka, geliy, monstr, demon, robot, prishelec, racia, anime
 
     /// As the list shows them.
     static let groups: [(title: String, voices: [PingoVoice])] = [
         ("Женские", [.alina, .vera, .sonya]),
         ("Мужские", [.maxim, .boris, .timur]),
         ("Дети и пожилые", [.malysh, .babushka, .dedushka]),
-        ("Персонажи", [.geliy, .monstr, .demon, .robot, .prishelec, .racia]),
+        ("Персонажи", [.anime, .geliy, .monstr, .demon, .robot, .prishelec, .racia]),
     ]
 
     public var title: String {
@@ -33,6 +33,7 @@ public enum PingoVoice: UInt32, CaseIterable, Sendable {
         case .robot: return "Робот"
         case .prishelec: return "Пришелец"
         case .racia: return "Рация"
+        case .anime: return "Аниме"
         }
     }
 
@@ -53,6 +54,7 @@ public enum PingoVoice: UInt32, CaseIterable, Sendable {
         case .robot: return "на одной ноте"
         case .prishelec: return "плавает"
         case .racia: return "с помехами"
+        case .anime: return "звонкая девочка"
         }
     }
 

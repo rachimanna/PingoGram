@@ -30,9 +30,9 @@ fn person(i: usize) -> [f32; PERSON] {
 /// Someone average, until the user's own voice is known.
 const NOBODY: usize = 8;
 
-enum Finish { Nothing, Soft(f32), Radio }
+enum Finish { Nothing, Soft(f32), Radio, Bright }
 struct Recipe { person: Option<(usize, f32)>, shift: Vec<(Tune, f32, f32)>, finish: Finish }
-pub const COUNT: u32 = 15;
+pub const COUNT: u32 = 16;
 
 /// The numbers are kept in the settings file.
 fn recipe(voice: u32, network: bool, higher: f32) -> Recipe {
@@ -50,6 +50,7 @@ fn recipe(voice: u32, network: bool, higher: f32) -> Recipe {
         11 => (None, vec![by(-4.0, 0.84, 1.0), by(-9.0, 0.78, 0.8)], Finish::Soft(1.3)),
         12 => (None, vec![(Tune::Flat(115.0), 1.0, 1.0)], Finish::Nothing),
         13 => (None, vec![shake(3.0, 2.2, 5.0, 1.16)], Finish::Nothing),
+        15 => (Some((9, 300.0)), vec![], Finish::Bright),
         _ => (None, vec![], Finish::Radio),
     };
     let mut r = match person {
@@ -156,7 +157,7 @@ impl Network {
 
 pub struct Voice {
     coming: Resampler, going: Resampler, rate: f64, live: bool,
-    network: Option<Network>, shifter: Option<Shifter>, finish: Finish, radio: [Biquad; 8], peak: f32,
+    network: Option<Network>, shifter: Option<Shifter>, finish: Finish, radio: [Biquad; 8], bright: [Biquad; 2], peak: f32,
     level: Leveller, dry: VecDeque<f32>, made: VecDeque<i16>,
     /// Samples of the inside rate that came in, and that went out.
     came: usize, went: usize, ended: bool,
@@ -183,7 +184,7 @@ impl Voice {
             reserve: (rate * if r.person.is_some() { 0.035 } else { 0.012 }) as usize,
             fade: 0.0, tail: 0.0, hitches: 0, waited: 0, number: voice, breath: r.person.is_some().then(|| Breath::new(RATE)),
             network: r.person.map(|p| Network::new(p.0, mine, Pace::CALM)), shifter: (!r.shift.is_empty()).then(|| Shifter::new(&r.shift)),
-            finish: r.finish, radio: std::array::from_fn(|i| one[i % 4].clone()), peak: 0.05,
+            finish: r.finish, radio: std::array::from_fn(|i| one[i % 4].clone()), bright: [Biquad::bright(2200.0, 5.0, RATE as f32), Biquad::bright(5500.0, 3.0, RATE as f32)], peak: 0.05,
             level: Leveller::new(RATE), dry: VecDeque::new(), made: VecDeque::new(), came: 0, went: 0, ended: false, playing: false,
             inside: Vec::new(), middle: Vec::new(), last: Vec::new(), outside: Vec::new(),
         }
@@ -223,7 +224,8 @@ impl Voice {
         for i in 0..self.middle.len().min(left) {
             let mut y = self.middle[i];
             if let Finish::Radio = self.finish { for f in &mut self.radio[..4] { y = f.run(y) } }
-            let k = match self.finish { Finish::Nothing => 0.0, Finish::Soft(k) => k, Finish::Radio => 2.2 };
+            if let Finish::Bright = self.finish { for f in &mut self.bright { y = f.run(y) } }
+            let k = match self.finish { Finish::Nothing | Finish::Bright => 0.0, Finish::Soft(k) => k, Finish::Radio => 2.2 };
             if k > 0.0 { self.peak = (self.peak * 0.999_95).max(y.abs()).max(0.01); y = (k * y / self.peak).tanh() / k.tanh() * self.peak }
             if let Finish::Radio = self.finish { for f in &mut self.radio[4..] { y = f.run(y) } }
             if let Some(b) = &mut self.breath {

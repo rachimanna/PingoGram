@@ -53,6 +53,12 @@ impl Biquad {
         let w = 2.0 * PI * hz / rate; let (s, c) = w.sin_cos(); let k = s / (2.0 * q); let a0 = 1.0 + k;
         Self { b: [(1.0 + c) / 2.0 / a0, -(1.0 + c) / a0, (1.0 + c) / 2.0 / a0], a: [-2.0 * c / a0, (1.0 - k) / a0], z: [0.0; 2] }
     }
+    /// Louder by `db` above `hz`.
+    pub fn bright(hz: f32, db: f32, rate: f32) -> Self {
+        let g = (db / 40.0 * std::f32::consts::LN_10).exp(); let w = 2.0 * PI * hz.min(rate * 0.45) / rate; let (s, c) = w.sin_cos();
+        let q = (2.0 * g).sqrt() * s; let (p, m) = (g + 1.0, g - 1.0); let a0 = p - m * c + q;
+        Self { b: [g * (p + m * c + q) / a0, -2.0 * g * (m + p * c) / a0, g * (p + m * c - q) / a0], a: [2.0 * (m - p * c) / a0, (p - m * c - q) / a0], z: [0.0; 2] }
+    }
     #[inline]
     pub fn run(&mut self, x: f32) -> f32 {
         let y = self.b[0] * x + self.z[0];
