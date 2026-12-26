@@ -935,7 +935,8 @@ public class ChatMessageBackground: ASDisplayNode {
             pet = current
             transition.updateFrame(view: pet, frame: frame)
         } else {
-            pet = PingoChatPet(frame: frame)
+            pet = PingoChatPet()
+            pet.frame = frame
             self.pingoPet = pet
             self.view.insertSubview(pet, belowSubview: self.glassBackgroundContainer)
         }

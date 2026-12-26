@@ -1,64 +1,23 @@
 import UIKit
 
-/// The frosted look: the part of a ready-made blur of the background that lies behind the piece. No live blur, and
-/// every layer rounds only itself, so the phone never has to draw the piece aside first.
-class PingoGlassView: UIView {
-    private let blur = CALayer()
-    private let tintLayer = CALayer()
-    private var picture = CGSize.zero
-    let content = UIView()
-
-    init(radius: CGFloat) {
+/// A plain rounded piece that rows and pictures stand on.
+class PingoPanelView: UIView {
+    init() {
         super.init(frame: .zero)
-        for layer in [self.blur, self.tintLayer, self.content.layer] {
-            layer.cornerRadius = radius
-            layer.cornerCurve = .continuous
-        }
-        self.blur.masksToBounds = true
-        self.tintLayer.masksToBounds = true
-        self.tintLayer.borderWidth = 1 / UIScreen.main.scale
-        self.layer.addSublayer(self.blur)
-        self.layer.addSublayer(self.tintLayer)
-        self.addSubview(self.content)
+        self.layer.cornerRadius = 26
+        self.layer.cornerCurve = .continuous
     }
 
     required init?(coder: NSCoder) { return nil }
 
-    func apply(style: PingoStyle, blurred: UIImage?) {
-        withoutAnimation {
-            self.blur.contents = blurred?.cgImage
-            self.picture = blurred?.size ?? .zero
-            self.tintLayer.backgroundColor = style.tint.cgColor
-            self.tintLayer.borderColor = style.edge.cgColor
-        }
-    }
-
-    /// `backdrop` is the background's frame in this view's own coordinates.
-    func place(backdrop: CGRect) {
-        withoutAnimation {
-            if self.blur.frame != self.bounds {
-                self.blur.frame = self.bounds
-                self.tintLayer.frame = self.bounds
-                self.content.frame = self.bounds
-            }
-            // The picture fills the background and is cut evenly on two sides, like the sharp one.
-            guard self.picture.width > 0, self.picture.height > 0 else {
-                return
-            }
-            let scale = max(backdrop.width / self.picture.width, backdrop.height / self.picture.height)
-            let width = self.picture.width * scale, height = self.picture.height * scale
-            self.blur.contentsRect = CGRect(
-                x: ((width - backdrop.width) / 2 - backdrop.minX) / width, y: ((height - backdrop.height) / 2 - backdrop.minY) / height,
-                width: self.bounds.width / width, height: self.bounds.height / height
-            )
-        }
+    func apply(style: PingoStyle) {
+        self.backgroundColor = style.card
     }
 }
 
 final class PingoSwitch: UIView {
     private let knob = UIView()
     private(set) var isOn = false
-    private var style: PingoStyle?
 
     override init(frame: CGRect) {
         super.init(frame: CGRect(x: 0, y: 0, width: 62, height: 30))
@@ -73,7 +32,6 @@ final class PingoSwitch: UIView {
 
     func update(isOn: Bool, style: PingoStyle, animated: Bool) {
         self.isOn = isOn
-        self.style = style
         let change = {
             self.backgroundColor = isOn ? style.switchOn : style.switchOff
             self.knob.frame.origin.x = isOn ? 23 : 3
@@ -123,12 +81,13 @@ final class PingoRowView: UIControl {
     private let remove = UIButton(type: .system)
     private let line = UIView()
     private(set) var row = PingoRow(title: "", trailing: .none)
+    private var pressed: UIColor?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         self.title.font = .systemFont(ofSize: 17)
         self.title.numberOfLines = 0
-        self.subtitle.font = .systemFont(ofSize: 13)
+        self.subtitle.font = .systemFont(ofSize: 14)
         self.subtitle.numberOfLines = 0
         self.value.font = .systemFont(ofSize: 17)
         self.arrow.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
@@ -151,7 +110,7 @@ final class PingoRowView: UIControl {
 
     override var isHighlighted: Bool {
         didSet {
-            self.backgroundColor = self.isHighlighted ? UIColor(white: 1, alpha: 0.1) : nil
+            self.backgroundColor = self.isHighlighted ? self.pressed : nil
             // Only a pressed row can stick out of the card's round corners.
             self.superview?.layer.masksToBounds = self.isHighlighted
         }
@@ -159,6 +118,7 @@ final class PingoRowView: UIControl {
 
     func update(_ row: PingoRow, style: PingoStyle, isFirst: Bool, animated: Bool) {
         self.row = row
+        self.pressed = style.pressed
         self.isEnabled = row.isEnabled
         self.title.text = row.title
         self.title.textColor = style.text
@@ -223,7 +183,7 @@ final class PingoRowView: UIControl {
         let valueRight = width - side - (self.row.isEnabled ? 20 : 0)
         self.value.frame = CGRect(x: right + 14, y: 0, width: valueRight - right - 14, height: height)
         self.remove.frame = CGRect(x: width - side - 34, y: (height - 44) / 2, width: 44, height: 44)
-        self.line.frame = CGRect(x: 0, y: 0, width: width, height: 1)
+        self.line.frame = CGRect(x: side, y: 0, width: width - side * 2, height: 1 / UIScreen.main.scale)
         return height
     }
 
@@ -258,14 +218,8 @@ final class PingoRowView: UIControl {
     }
 }
 
-final class PingoCardView: PingoGlassView {
+final class PingoCardView: PingoPanelView {
     private var rows: [PingoRowView] = []
-
-    init() {
-        super.init(radius: 26)
-    }
-
-    required init?(coder: NSCoder) { return nil }
 
     func update(_ models: [PingoRow], style: PingoStyle, animated: Bool, bind: (Int, PingoRowView) -> Void) {
         while self.rows.count > models.count {
@@ -274,7 +228,7 @@ final class PingoCardView: PingoGlassView {
         while self.rows.count < models.count {
             let row = PingoRowView()
             self.rows.append(row)
-            self.content.addSubview(row)
+            self.addSubview(row)
         }
         for (i, model) in models.enumerated() {
             self.rows[i].update(model, style: style, isFirst: i == 0, animated: animated)

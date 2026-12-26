@@ -1,5 +1,5 @@
 //! C interface. Every call is safe from any thread, tolerates null handles and never unwinds into Swift.
-use crate::{deleted::{self, Key}, mark, oneshot, pet::{Pet, PetView}, protected, store::{self, Loaded}, stories, tabs::Tab, State};
+use crate::{deleted::{self, Key}, mark, oneshot, protected, store::{self, Loaded}, stories, tabs::Tab, State};
 use std::{ffi::{c_char, CStr}, panic::{catch_unwind, AssertUnwindSafe}, path::PathBuf, ptr, slice, sync::Mutex};
 
 pub struct Pingo { path: PathBuf, state: Mutex<State>, writing: Mutex<()> }
@@ -201,27 +201,3 @@ pub unsafe extern "C" fn pingo_stories_allow_capture(h: *const Pingo, facts: u32
 pub unsafe extern "C" fn pingo_protected_allow(h: *const Pingo, facts: u32) -> bool {
     unsafe { with(h, false, |s| protected::allow(s.ignore_protected, facts)) }
 }
-
-// The penguin belongs to the main thread and has no lock.
-unsafe fn floats<'a>(p: *const f32, n: usize) -> &'a [f32] { if p.is_null() || n > 1024 { &[] } else { unsafe { slice::from_raw_parts(p, n) } } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_new(w: f32, h: f32, ledges: *const f32, n: usize, seed: u32) -> *mut Pet {
-    Box::into_raw(Box::new(Pet::new(w, h, unsafe { floats(ledges, n) }, seed)))
-}
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_free(p: *mut Pet) { if !p.is_null() { drop(unsafe { Box::from_raw(p) }) } }
-unsafe fn pet(p: *mut Pet, f: impl FnOnce(&mut Pet)) { if let Some(p) = unsafe { p.as_mut() } { guard((), || f(p)) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_layout(p: *mut Pet, w: f32, h: f32, ledges: *const f32, n: usize) { let l = unsafe { floats(ledges, n) }; unsafe { pet(p, |p| p.layout(w, h, l)) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_enter(p: *mut Pet) { unsafe { pet(p, Pet::enter) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_grab(p: *mut Pet, x: f32, y: f32) { unsafe { pet(p, |p| p.grab(x, y)) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_drag(p: *mut Pet, x: f32, y: f32) { unsafe { pet(p, |p| p.drag(x, y)) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_release(p: *mut Pet, vx: f32, vy: f32) { unsafe { pet(p, |p| p.release(vx, vy)) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_hop(p: *mut Pet) { unsafe { pet(p, Pet::hop) } }
-#[no_mangle]
-pub unsafe extern "C" fn pingo_pet_step(p: *mut Pet, dt: f32) -> PetView { let mut v = PetView::default(); unsafe { pet(p, |p| v = p.step(dt)) }; v }

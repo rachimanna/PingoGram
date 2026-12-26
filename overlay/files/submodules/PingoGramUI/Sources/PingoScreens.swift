@@ -67,8 +67,6 @@ private final class PingoScreen: ViewController {
             switch self.kind {
             case .settings:
                 let settings = PingoSettingsPage(core: core, isDark: self.isDark)
-                // Dragging Pingo sideways must not swipe the page away.
-                settings.pet.touchView.disablesInteractiveTransitionGestureRecognizer = true
                 settings.open = { [weak self] destination in
                     guard let self, let navigationController = self.navigationController as? NavigationController else {
                         return

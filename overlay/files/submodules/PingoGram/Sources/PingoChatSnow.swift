@@ -3,7 +3,7 @@ import UIKit
 /// Small snow between the wallpaper and the messages. Its frame is the part of the chat with messages, so nothing
 /// falls on the keyboard. The flakes keep their own size and pace when the keyboard changes that frame.
 public final class PingoChatSnow: UIView {
-    private let snow = PingoSnowView(.chat)
+    private let snow = PingoSnowView()
     private var isRunning = true
 
     public static var isOn: Bool {

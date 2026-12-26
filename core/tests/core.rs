@@ -1,4 +1,4 @@
-use pingo_core::{deleted::*, filter::WordFilter, lock::ChatLock, pet::*, replies::QuickReplies, store::*, tabs::*, State};
+use pingo_core::{deleted::*, filter::WordFilter, lock::ChatLock, replies::QuickReplies, store::*, tabs::*, State};
 
 fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for r in rules { assert!(f.add(r), "{r}"); } f }
 
@@ -59,29 +59,6 @@ fn sample() -> State {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-const DT: f32 = 1.0 / 120.0; const LEDGES: [f32; 3] = [201.0, 409.0, 500.0];
-fn run(p: &mut Pet, secs: f32) -> PetView { let mut v = p.step(0.0); for _ in 0..(secs / DT) as u32 { v = p.step(DT); ok(&v); } v }
-fn ok(v: &PetView) { assert!(v.frame < FRAMES && v.x.is_finite() && v.y <= 852.0 && v.x <= 393.0 && (0.0..=1.0).contains(&v.shadow_alpha), "{v:?}"); }
-#[test] fn pet_walks_home() { let mut p = Pet::new(393.0, 852.0, &LEDGES, 3); let v = run(&mut p, 6.0); assert_eq!(v.y, 201.0); assert!(v.x > 20.0); }
-#[test] fn pet_thrown_is_scared_then_flies_home() {
-    let mut p = Pet::new(393.0, 852.0, &LEDGES, 3); run(&mut p, 5.0); p.grab(200.0, 180.0); p.drag(220.0, 300.0); p.step(DT); p.release(500.0, 1200.0);
-    let v = run(&mut p, 0.1); assert_eq!(p.mode(), Mode::Throw); assert!((82..102).contains(&v.frame));
-    let mut seen = vec![]; for _ in 0..1200 { ok(&p.step(DT)); if seen.last() != Some(&p.mode()) { seen.push(p.mode()); } }
-    assert_eq!(seen, [Mode::Throw, Mode::Sit, Mode::Fly, Mode::Walk]); assert_eq!(p.step(DT).y, 201.0);
-}
-#[test] fn pet_put_down_stays_on_that_card() {
-    let mut p = Pet::new(393.0, 852.0, &LEDGES, 3); run(&mut p, 5.0); let v = p.step(0.0); p.grab(v.x, v.y); p.drag(v.x, 360.0);
-    assert_eq!(p.step(DT).y, 360.0, "follows the finger with no delay"); p.release(0.0, 0.0); assert_eq!(run(&mut p, 2.0).y, 409.0);
-}
-#[test] fn pet_never_jumps_and_naps() {
-    let mut p = Pet::new(393.0, 852.0, &LEDGES, 11); let mut old = p.step(DT); let mut slept = false;
-    for _ in 0..(120.0 / DT) as u32 { let v = p.step(DT); ok(&v); assert!((v.x - old.x).abs() < 1.0, "{old:?} {v:?}"); slept |= (184..200).contains(&v.frame); old = v; }
-    assert!(slept);
-}
-#[test] fn pet_survives_nonsense() {
-    let mut p = Pet::new(f32::NAN, 0.0, &[f32::INFINITY, -5.0], 0);
-    for i in 0..5000u32 { match i % 7 { 0 => p.grab(f32::NAN, 1.0), 1 => p.grab(i as f32, -9e9), 2 => p.release(f32::NAN, f32::INFINITY), 3 => p.hop(), 4 => p.layout(10.0, 1e9, &[]), 5 => p.enter(), _ => p.drag(9e9, 9e9) } let v = p.step([f32::NAN, -1.0, 99.0, DT][i as usize % 4]); assert!(v.frame < FRAMES && v.x.is_finite() && v.y.is_finite(), "{i} {v:?}"); }
-}
 #[test] fn ffi_round_trip() {
     use pingo_core::ffi::*; use std::ffi::CString;
     let path = std::env::temp_dir().join(format!("pingo-ffi-{}", std::process::id())); let c = CString::new(path.to_str().unwrap()).unwrap(); let t = "Реклама";
@@ -116,7 +93,6 @@ fn ok(v: &PetView) { assert!(v.frame < FRAMES && v.x.is_finite() && v.y <= 852.0
     let mut f = WordFilter::default(); for i in 0..100 { f.add(&format!("слово{i}")); } for i in 0..20 { f.add(&format!("фраза номер {i}")); f.add(&format!("нач{i}*")); }
     let m = "Привет! Как дела, что нового? Завтра встречаемся у метро в семь, не опаздывай ".repeat(3);
     let t = Instant::now(); for _ in 0..20_000 { black_box(f.matches(black_box(&m))); } println!("filter {:?} per message", t.elapsed() / 20_000);
-    let mut p = Pet::new(393.0, 852.0, &LEDGES, 3); let t = Instant::now(); for _ in 0..1_000_000 { black_box(p.step(DT)); } println!("penguin {:?} per frame", t.elapsed() / 1_000_000);
 }
 #[test] fn mark_comes_and_goes() {
     use pingo_core::{ffi::*, mark};

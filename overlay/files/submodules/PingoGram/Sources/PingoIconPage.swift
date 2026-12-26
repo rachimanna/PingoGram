@@ -24,7 +24,7 @@ struct PingoIcon {
 
 /// Choosing the app's icon.
 public final class PingoIconPage: PingoPage {
-    private let card = PingoGlassView(radius: 26)
+    private let card = PingoPanelView()
     private let tiles = PingoIcon.all.map { PingoIconTile(icon: $0) }
     private let note = UILabel()
     /// Chosen, while the system is still changing it.
@@ -32,12 +32,12 @@ public final class PingoIconPage: PingoPage {
 
     public init(isDark: Bool) {
         super.init(title: "Иконка", isDark: isDark)
-        self.addGlass(self.card)
+        self.addPanel(self.card)
         for tile in self.tiles {
             tile.addTarget(self, action: #selector(self.tilePressed(_:)), for: .touchUpInside)
-            self.card.content.addSubview(tile)
+            self.card.addSubview(tile)
         }
-        self.note.font = .systemFont(ofSize: 13)
+        self.note.font = .systemFont(ofSize: 14)
         self.note.textAlignment = .center
         self.note.numberOfLines = 0
         self.scroll.addSubview(self.note)
@@ -55,7 +55,7 @@ public final class PingoIconPage: PingoPage {
         self.relayout()
     }
 
-    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat, screen: CGSize) -> CGFloat {
+    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         let side = min(floor((width - 4 * 18) / 3), 110), gap = floor((width - side * 3) / 4), rowHeight = side + 44
         for (i, tile) in self.tiles.enumerated() {
             tile.frame = CGRect(x: gap + CGFloat(i % 3) * (side + gap), y: 20 + CGFloat(i / 3) * rowHeight, width: side, height: side + 30)
@@ -135,7 +135,7 @@ final class PingoIconTile: UIControl {
 
     func update(isCurrent: Bool, style: PingoStyle) {
         self.ring.isHidden = !isCurrent
-        self.ring.layer.borderColor = style.switchOn.cgColor
+        self.ring.layer.borderColor = style.accent.cgColor
         self.title.textColor = style.text
         self.title.font = .systemFont(ofSize: 14, weight: isCurrent ? .semibold : .regular)
         self.accessibilityTraits = isCurrent ? [.button, .selected] : .button

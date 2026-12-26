@@ -53,17 +53,30 @@ extension CAAnimation {
     }
 }
 
+/// The colours of Telegram's own settings.
 struct PingoStyle {
     let isDark: Bool
     var suffix: String { return self.isDark ? "dark" : "light" }
-    var text: UIColor { return self.isDark ? .white : color(0x0b1620) }
-    var secondary: UIColor { return self.isDark ? color(0xd3deea) : color(0x33485b) }
-    var tint: UIColor { return self.isDark ? color(0x0e1a30, 0.44) : color(0xffffff, 0.58) }
-    var edge: UIColor { return color(0xffffff, self.isDark ? 0.17 : 0.95) }
-    var line: UIColor { return self.isDark ? color(0xffffff, 0.1) : color(0x143250, 0.12) }
-    var switchOff: UIColor { return self.isDark ? color(0xbed0e6, 0.36) : color(0x465f78, 0.4) }
-    var switchOn: UIColor { return color(0x2fae76) }
-    var backdrop: UIColor { return self.isDark ? color(0x152a45) : color(0xcfe0ec) }
+    var backdrop: UIColor { return self.isDark ? .black : color(0xefeff4) }
+    var card: UIColor { return self.isDark ? color(0x1c1c1e) : .white }
+    var pressed: UIColor { return self.isDark ? color(0x2c2c2e) : color(0xe5e5ea) }
+    var text: UIColor { return self.isDark ? .white : .black }
+    var secondary: UIColor { return self.isDark ? color(0x98989f) : color(0x6b6b70) }
+    var line: UIColor { return self.isDark ? color(0x343437) : color(0xdcdce1) }
+    var accent: UIColor { return self.isDark ? color(0x3e9bff) : color(0x0079e6) }
+    var switchOff: UIColor { return self.isDark ? color(0x48484c) : color(0xdcdce1) }
+    var switchOn: UIColor { return color(0x34c759) }
+}
+
+extension UILabel {
+    /// The small grey heading above a card.
+    static func pingoHeading(_ text: String? = nil) -> UILabel {
+        let label = UILabel()
+        label.text = text
+        label.font = .systemFont(ofSize: 15, weight: .medium)
+        label.accessibilityTraits = .header
+        return label
+    }
 }
 
 func color(_ rgb: UInt32, _ alpha: CGFloat = 1.0) -> UIColor {

@@ -1,7 +1,7 @@
 import UIKit
 
-/// Pixel Pingo skating along the top edge of the message field. One small picture holds all his poses, and the system
-/// plays them by itself: the app does no work while he moves. He never takes touches.
+/// Pixel Pingo skating along the top edge of the message field, or of a card in our settings. One small picture holds
+/// all his poses, and the system plays them by itself: the app does no work while he moves. He never takes touches.
 public final class PingoChatPet: UIView {
     static let changed = Notification.Name("PingoChatPetChanged")
 
@@ -25,11 +25,14 @@ public final class PingoChatPet: UIView {
     private nonisolated(unsafe) static var lastPicture: CGImage?
 
     private let sprite = CALayer()
+    private let isAlwaysThere: Bool
     private var isBusy = false
     private var walk: CGFloat = -1
 
-    override public init(frame: CGRect) {
-        super.init(frame: frame)
+    /// In our settings he does not depend on the switch for chats.
+    public init(isAlwaysThere: Bool = false) {
+        self.isAlwaysThere = isAlwaysThere
+        super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.accessibilityElementsHidden = true
         self.isHidden = true
@@ -96,7 +99,7 @@ public final class PingoChatPet: UIView {
     }
 
     private func refresh() {
-        self.isHidden = self.isBusy || self.walk <= 0 || PingoCore.shared?.isOn(.chatPet) != true
+        self.isHidden = self.isBusy || self.walk <= 0 || !(self.isAlwaysThere || PingoCore.shared?.isOn(.chatPet) == true)
         let info = ProcessInfo.processInfo
         let isCalm = UIAccessibility.isReduceMotionEnabled || info.isLowPowerModeEnabled || info.thermalState == .serious || info.thermalState == .critical
         if self.isHidden || self.window == nil || isCalm {

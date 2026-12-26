@@ -6,7 +6,6 @@ pub mod filter;
 pub mod lock;
 pub mod mark;
 pub mod oneshot;
-pub mod pet;
 pub mod protected;
 pub mod replies;
 pub mod stories;

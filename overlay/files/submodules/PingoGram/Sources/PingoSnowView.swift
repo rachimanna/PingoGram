@@ -1,14 +1,8 @@
 import UIKit
 
-/// Real snow crystals. The system moves them by itself, so falling snow costs the app nothing per frame.
+/// Small snow crystals for chats and our pages, tinted in the light theme, where white would not show. The system moves
+/// them by itself, so falling snow costs the app nothing per frame.
 final class PingoSnowView: UIView {
-    enum Place {
-        /// Our own pages: big crystals over a winter photo.
-        case page
-        /// Chats: only small ones, and tinted in the light theme, where white would not show.
-        case chat
-    }
-
     private struct Flake {
         let layer: CALayer
         let crystal: Int?
@@ -19,27 +13,24 @@ final class PingoSnowView: UIView {
     private var isDark: Bool?
     private var laidOut = CGSize.zero
     private var isFalling = false
-    private let place: Place
 
-    init(_ place: Place) {
-        self.place = place
+    init() {
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.clipsToBounds = true
-        let chat = place == .chat
-        for i in 0 ..< (chat ? 44 : 24) {
-            let big = !chat && i < 7, middle = i < (chat ? 26 : 14)
-            let size: CGFloat = big ? .random(in: 17 ... 27) : middle ? .random(in: chat ? 8 ... 12.5 : 9 ... 13) : .random(in: 2.5 ... 4.5)
+        for i in 0 ..< 44 {
+            let middle = i < 26
+            let size: CGFloat = middle ? .random(in: 8 ... 12.5) : .random(in: 2.5 ... 4.5)
             let layer = CALayer()
             layer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-            layer.opacity = big ? 0.95 : middle ? 0.8 : 0.6
+            layer.opacity = middle ? 0.8 : 0.6
             self.layer.addSublayer(layer)
             self.flakes.append(Flake(
                 layer: layer, crystal: middle ? i % 6 : nil,
-                x: (CGFloat(i) * 0.618).truncatingRemainder(dividingBy: 1), sway: big ? .random(in: 14 ... 26) : .random(in: 7 ... 15),
+                x: (CGFloat(i) * 0.618).truncatingRemainder(dividingBy: 1), sway: .random(in: 7 ... 15),
                 turns: Bool.random() ? 1 : 2, shift: .random(in: 0 ... 6.28), angle: .random(in: 0 ... 6.28),
                 spin: (Bool.random() ? 1 : -1) * .random(in: 1.6 ... 4.2),
-                duration: big ? .random(in: 17 ... 23) : middle ? .random(in: chat ? 19 ... 27 : 25 ... 32) : .random(in: chat ? 28 ... 40 : 36 ... 48), phase: .random(in: 0 ... 1)
+                duration: middle ? .random(in: 19 ... 27) : .random(in: 28 ... 40), phase: .random(in: 0 ... 1)
             ))
         }
     }
@@ -73,7 +64,7 @@ final class PingoSnowView: UIView {
     func update(size: CGSize, style: PingoStyle) {
         if self.isDark != style.isDark {
             self.isDark = style.isDark
-            let tint = self.place == .chat && !style.isDark ? color(0x4f86aa) : nil
+            let tint = !style.isDark ? color(0x4f86aa) : nil
             let powder = PingoSnowView.powder(tint ?? .white)
             withoutAnimation {
                 for flake in self.flakes where flake.crystal == nil {

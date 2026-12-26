@@ -8,9 +8,7 @@
 extern "C" {
 #endif
 typedef struct Pingo Pingo;
-typedef struct Pet PingoPet;
 typedef struct { int64_t peer; int32_t space; int32_t id; } PingoKey;
-typedef struct { float x, y, degrees, shadow_y, shadow_alpha; uint32_t frame, mirrored; } PingoPetView;
 
 Pingo *pingo_open(const char *path, int32_t *status);
 void pingo_close(Pingo *h);
@@ -51,15 +49,6 @@ bool pingo_oneshot_should_keep(const Pingo *h, uint32_t facts);
 bool pingo_stories_allow_capture(const Pingo *h, uint32_t facts);
 bool pingo_protected_allow(const Pingo *h, uint32_t facts);
 
-PingoPet *pingo_pet_new(float w, float h, const float *ledges, size_t count, uint32_t seed);
-void pingo_pet_free(PingoPet *p);
-void pingo_pet_layout(PingoPet *p, float w, float h, const float *ledges, size_t count);
-void pingo_pet_enter(PingoPet *p);
-void pingo_pet_grab(PingoPet *p, float x, float y);
-void pingo_pet_drag(PingoPet *p, float x, float y);
-void pingo_pet_release(PingoPet *p, float vx, float vy);
-void pingo_pet_hop(PingoPet *p);
-PingoPetView pingo_pet_step(PingoPet *p, float dt);
 #ifdef __cplusplus
 }
 #endif

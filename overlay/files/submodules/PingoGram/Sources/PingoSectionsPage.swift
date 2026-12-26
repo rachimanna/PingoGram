@@ -29,7 +29,7 @@ public final class PingoSectionsPage: PingoPage {
     }
 
     private struct Part {
-        let title = UILabel(), note = UILabel()
+        let title = UILabel.pingoHeading(), note = UILabel()
         let card = PingoCardView()
     }
 
@@ -50,19 +50,17 @@ public final class PingoSectionsPage: PingoPage {
     override func reload(animated: Bool) {
         while self.parts.count < self.sections.count {
             let part = Part()
-            part.title.font = .systemFont(ofSize: 17, weight: .semibold)
-            part.title.accessibilityTraits = .header
             part.note.font = .systemFont(ofSize: 14)
             part.note.numberOfLines = 0
             self.scroll.addSubview(part.title)
             self.scroll.addSubview(part.note)
-            self.addGlass(part.card)
+            self.addPanel(part.card)
             self.parts.append(part)
         }
         for (i, part) in self.parts.enumerated() {
             let section = i < self.sections.count ? self.sections[i] : Section()
             part.title.text = section.title
-            part.title.textColor = self.style.text
+            part.title.textColor = self.style.secondary
             part.title.isHidden = section.title == nil
             part.note.text = section.note
             part.note.textColor = self.style.secondary
@@ -77,12 +75,12 @@ public final class PingoSectionsPage: PingoPage {
         self.relayout()
     }
 
-    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat, screen: CGSize) -> CGFloat {
+    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         var y = y + 24
         for part in self.parts.prefix(self.sections.count) {
             if !part.title.isHidden {
-                part.title.frame = CGRect(x: x + 18, y: y, width: width - 36, height: 22)
-                y += 30
+                part.title.frame = CGRect(x: x + 18, y: y, width: width - 36, height: 20)
+                y += 27
             }
             if !part.card.isHidden {
                 let height = part.card.layout(width: width)

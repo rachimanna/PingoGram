@@ -20,19 +20,18 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.core = core
         self.kind = kind
         super.init(title: kind == .filterWords ? "Фильтр по словам" : "Быстрые ответы", isDark: isDark)
-        self.addGlass(self.entry)
-        self.addGlass(self.list)
+        self.addPanel(self.entry)
+        self.addPanel(self.list)
         self.field.font = .systemFont(ofSize: 17)
         self.field.returnKeyType = .done
         self.field.delegate = self
         self.field.autocapitalizationType = kind == .filterWords ? .none : .sentences
         self.field.addTarget(self, action: #selector(self.typed), for: .editingChanged)
         self.add.setImage(UIImage(systemName: "plus.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24)), for: .normal)
-        self.add.tintColor = color(0x2fae76)
         self.add.accessibilityLabel = "Добавить"
         self.add.addTarget(self, action: #selector(self.addPressed), for: .touchUpInside)
-        self.entry.content.addSubview(self.field)
-        self.entry.content.addSubview(self.add)
+        self.entry.addSubview(self.field)
+        self.entry.addSubview(self.add)
         self.note.font = .systemFont(ofSize: 14)
         self.note.numberOfLines = 0
         self.scroll.addSubview(self.note)
@@ -46,6 +45,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
     }
 
     override func reload(animated: Bool) {
+        self.add.tintColor = self.style.accent
         self.field.textColor = self.style.text
         self.field.keyboardAppearance = self.style.isDark ? .dark : .light
         self.field.attributedPlaceholder = NSAttributedString(string: self.kind == .filterWords ? "Новое слово" : "Новый ответ", attributes: [.foregroundColor: self.style.secondary])
@@ -73,7 +73,7 @@ public final class PingoListPage: PingoPage, UITextFieldDelegate {
         self.relayout()
     }
 
-    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat, screen: CGSize) -> CGFloat {
+    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         var y = y + 24
         self.entry.frame = CGRect(x: x, y: y, width: width, height: 56)
         self.field.frame = CGRect(x: 18, y: 0, width: width - 18 - 56, height: 56)
