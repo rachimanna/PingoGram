@@ -1,0 +1,14 @@
+<RCC>
+  <qresource prefix="/gui/pingo">
+    <file alias="pingo-walk.png">../pingo/pingo-walk.png</file>
+    <file alias="pingo-ledge.png">../pingo/pingo-ledge.png</file>
+    <file alias="pingo-snowball.png">../pingo/pingo-snowball.png</file>
+    <file alias="pingo-snow.png">../pingo/pingo-snow.png</file>
+    <file alias="pingo-nature-1.jpg">../pingo/pingo-nature-1.jpg</file>
+    <file alias="pingo-nature-2.jpg">../pingo/pingo-nature-2.jpg</file>
+    <file alias="pingo-nature-3.jpg">../pingo/pingo-nature-3.jpg</file>
+    <file alias="pingo-nature-4.jpg">../pingo/pingo-nature-4.jpg</file>
+    <file alias="pingo-winter-light.jpg">../pingo/pingo-winter-light.jpg</file>
+    <file alias="pingo-winter-dark.jpg">../pingo/pingo-winter-dark.jpg</file>
+  </qresource>
+</RCC>

@@ -100,6 +100,29 @@ endif()
 ]
 
 
+# Pictures that the phone has too, and their names here.
+ART = HERE.parent / "overlay/files/submodules/TelegramUI/Resources/PingoGram"
+PICTURES = {
+    "pingo-walk.png": "pingo-walk.png",
+    "pingo-ledge@3x.png": "pingo-ledge.png",
+    "pingo-snowball@3x.png": "pingo-snowball.png",
+    "pingo-snow-dark.png": "pingo-snow.png",
+    "pingo-winter-light.jpg": "pingo-winter-light.jpg",
+    "pingo-winter-dark.jpg": "pingo-winter-dark.jpg",
+    "pingo-nature-1.jpg": "pingo-nature-1.jpg",
+    "pingo-nature-2.jpg": "pingo-nature-2.jpg",
+    "pingo-nature-3.jpg": "pingo-nature-3.jpg",
+    "pingo-nature-4.jpg": "pingo-nature-4.jpg",
+}
+
+
+def pictures(to):
+    to = pathlib.Path(to)
+    to.mkdir(parents=True, exist_ok=True)
+    for name, new in PICTURES.items():
+        shutil.copyfile(ART / name, to / new)
+
+
 def main():
     root = pathlib.Path(sys.argv[1]).resolve()
     texts = {}
@@ -112,6 +135,7 @@ def main():
     for path, text in texts.items():
         (root / path).write_text(text, encoding="utf-8", newline="\n")
     shutil.copytree(HERE / "files", root, dirs_exist_ok=True)
+    pictures(root / "Telegram/Resources/pingo")
     print(f"PingoGram applied: {len(EDITS)} edits in {len(texts)} files")
 
 
