@@ -91,7 +91,6 @@ public final class PingoChatPet: UIView {
         if !isAlwaysThere {
             self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped)))
         }
-        self.sprite.magnificationFilter = .nearest
         self.sprite.anchorPoint = CGPoint(x: 0.5, y: 1)
         self.dress(nil)
         // The corners of the snow keep their shape, its middle is as long as the edge.
@@ -126,12 +125,13 @@ public final class PingoChatPet: UIView {
         CATransaction.setDisableActions(true)
         self.sprite.removeAllAnimations()
         self.sprite.contentsRect = self.rect(Move.rest.poses.lowerBound)
-        // A photo is smooth, the penguin is made of squares.
-        self.sprite.magnificationFilter = skin == nil ? .nearest : .linear
+        // One of the penguin's squares is not a whole number of pixels, so they are drawn twice as large and smoothed at
+        // the edges: none looks thicker than the next. Magnified, on the skin page, they stay sharp.
+        self.sprite.magnificationFilter = skin == nil && self.staysInPlace ? .nearest : .linear
         if let skin {
             self.sprite.contents = skin.picture
         } else {
-            PingoAssets.load("pingo-pixel", "png") { [weak self] picture in
+            PingoAssets.load("pingo-walk", "png") { [weak self] picture in
                 if let self, self.skin == nil {
                     withoutAnimation {
                         self.sprite.contents = picture
@@ -264,8 +264,8 @@ public final class PingoChatPet: UIView {
         return PingoCore.shared?.isOn(.chatPet) == true
     }
 
-    /// One of his pixels is a whole number of the screen's, so none looks thicker than the next.
-    static let dot: CGFloat = 1
+    /// A sixth larger than one point: his cell is still a whole number of pixels on every screen.
+    static let dot: CGFloat = 7 / 6
 
     static var size: CGSize {
         return CGSize(width: self.cell.width * self.dot, height: self.cell.height * self.dot)
