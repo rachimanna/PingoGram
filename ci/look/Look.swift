@@ -11,6 +11,10 @@ final class Look: UIResponder, UIApplicationDelegate {
         if isShort {
             news = nil
         }
+        if let kind = ["skin", "home"].first(where: CommandLine.arguments.contains) {
+            self.showPage(kind)
+            return true
+        }
         if CommandLine.arguments.contains("pet") {
             self.showPet()
             return true
@@ -31,6 +35,33 @@ final class Look: UIResponder, UIApplicationDelegate {
             }
         }
         return true
+    }
+
+    /// Our settings, or the page of skins with a figure on.
+    private func showPage(_ kind: String) {
+        guard let core = PingoCore.start(directory: NSTemporaryDirectory()) else {
+            return
+        }
+        let window = UIWindow(frame: UIScreen.main.bounds), screen = UIViewController()
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        self.window = window
+        let show = {
+            let isDark = screen.traitCollection.userInterfaceStyle == .dark
+            let page: PingoPage = kind == "skin" ? PingoSkinPage(isDark: isDark) : PingoSettingsPage(core: core, isDark: isDark)
+            page.frame = window.bounds
+            screen.view.addSubview(page)
+            page.update(size: window.bounds.size, insets: window.safeAreaInsets)
+            page.setVisible(true)
+        }
+        guard kind == "skin", let figure = Bundle.main.url(forResource: "figure", withExtension: "png").flatMap({ try? Data(contentsOf: $0) }) else {
+            PingoSkin.takeOff()
+            return show()
+        }
+        PingoSkin.put(on: figure) { failure in
+            print("skin", failure.map { "\($0)" } ?? "on")
+            MainActor.assumeIsolated(show)
+        }
     }
 
     /// Pingo over a message field, asking for the update that was put off.

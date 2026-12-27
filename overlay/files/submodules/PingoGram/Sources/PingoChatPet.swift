@@ -27,7 +27,8 @@ public final class PingoChatPet: UIView {
         }
     }
 
-    private static let poses = 44, cell = CGSize(width: 42, height: 36), step: CFTimeInterval = 0.22
+    static let cell = CGSize(width: 42, height: 36)
+    private static let poses = 44, step: CFTimeInterval = 0.22
     /// To the left end and back.
     private static let script: [(move: Move, steps: Int, way: Int)] = [(.skate, 24, -1), (.jump, 8, 0), (.rest, 10, 0), (.skate, 24, 1), (.rest, 10, 0), (.jump, 8, 0)]
     private static let turns = [0, 42]
@@ -42,7 +43,10 @@ public final class PingoChatPet: UIView {
     private nonisolated(unsafe) static var lastPicture: CGImage?
 
     private let sprite = CALayer(), ball = CALayer(), snow = CAShapeLayer(), snowShade = CAShapeLayer()
-    private let isAlwaysThere: Bool, isInSnow: Bool
+    private let isAlwaysThere: Bool, isInSnow: Bool, staysInPlace: Bool
+    /// The poses of the user's own skin, if there is one. Without it he is the penguin.
+    private var skin: PingoSkin.Sheet?
+    private var isLoadingSkin = false
     /// Whether he is among snow now.
     private var showsSnow = false
     private var snowWidth: CGFloat = 0
@@ -58,9 +62,10 @@ public final class PingoChatPet: UIView {
     private static let noteTime: TimeInterval = 8
 
     /// In our settings he does not depend on the switches for chats.
-    public init(isAlwaysThere: Bool = false, isInSnow: Bool = false) {
+    public init(isAlwaysThere: Bool = false, isInSnow: Bool = false, staysInPlace: Bool = false) {
         self.isAlwaysThere = isAlwaysThere
         self.isInSnow = isInSnow
+        self.staysInPlace = staysInPlace
         super.init(frame: .zero)
         self.isUserInteractionEnabled = !isAlwaysThere
         self.accessibilityElementsHidden = true
@@ -70,11 +75,10 @@ public final class PingoChatPet: UIView {
         }
         self.sprite.magnificationFilter = .nearest
         self.sprite.anchorPoint = CGPoint(x: 0.5, y: 1)
-        self.sprite.contentsRect = PingoChatPet.rect(PingoChatPet.script[2].move.poses.lowerBound)
         self.ball.magnificationFilter = .nearest
         self.ball.anchorPoint = self.sprite.anchorPoint
-        self.ball.contentsRect = PingoChatPet.rect(PingoChatPet.ball)
         self.ball.opacity = 0
+        self.dress(nil)
         self.snow.fillColor = UIColor(red: 0.945, green: 0.957, blue: 0.973, alpha: 1).cgColor
         self.snowShade.fillColor = UIColor(red: 0.71, green: 0.78, blue: 0.89, alpha: 1).cgColor
         // He stands in the snow: a little of it lies before his feet.
@@ -85,14 +89,62 @@ public final class PingoChatPet: UIView {
         for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification, PingoHeat.changed] {
             center.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
-        if let picture = PingoChatPet.lastPicture {
+    }
+
+    /// Puts on the user's skin or takes it off. The place he is at does not change.
+    private func dress(_ skin: PingoSkin.Sheet?) {
+        self.skin = skin
+        self.life = .none
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.sprite.removeAllAnimations()
+        self.ball.removeAllAnimations()
+        self.sprite.contentsRect = self.rect(Move.rest.poses.lowerBound)
+        self.ball.contentsRect = self.rect(PingoChatPet.ball)
+        // A photo is smooth, the penguin is made of squares.
+        self.sprite.magnificationFilter = skin == nil ? .nearest : .linear
+        if let skin {
+            self.sprite.contents = skin.picture
+            self.ball.contents = skin.picture
+        } else if let picture = PingoChatPet.lastPicture {
             self.sprite.contents = picture
             self.ball.contents = picture
         } else {
             PingoAssets.load("pingo-pixel", "png") { [weak self] picture in
                 PingoChatPet.lastPicture = picture
-                self?.sprite.contents = picture
-                self?.ball.contents = picture
+                guard let self, self.skin == nil else {
+                    return
+                }
+                self.sprite.contents = picture
+                self.ball.contents = picture
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func followSkin() {
+        guard !self.isLoadingSkin else {
+            return
+        }
+        if !PingoSkin.isOn {
+            if self.skin != nil {
+                self.dress(nil)
+            }
+            return
+        }
+        // Nobody sees him now, so the poses need not be in memory.
+        guard !self.isHidden, self.window != nil else {
+            return
+        }
+        self.isLoadingSkin = true
+        PingoSkin.load(dot: PingoChatPet.dot) { [weak self] skin in
+            guard let self else {
+                return
+            }
+            self.isLoadingSkin = false
+            if self.skin !== skin {
+                self.dress(skin)
+                self.refresh()
             }
         }
     }
@@ -197,8 +249,13 @@ public final class PingoChatPet: UIView {
         return UIScreen.main.scale >= 3 ? 5.0 / 3.0 : 1.5
     }
 
-    private static func rect(_ pose: Int) -> CGRect {
-        return CGRect(x: CGFloat(pose) / CGFloat(self.poses), y: 0, width: 1 / CGFloat(self.poses), height: 1)
+    static var size: CGSize {
+        return CGSize(width: self.cell.width * self.dot, height: self.height)
+    }
+
+    private func rect(_ pose: Int) -> CGRect {
+        let columns = self.skin == nil ? PingoChatPet.poses : PingoSkin.columns, rows = (PingoChatPet.poses + columns - 1) / columns
+        return CGRect(x: CGFloat(pose % columns) / CGFloat(columns), y: CGFloat(pose / columns) / CGFloat(rows), width: 1 / CGFloat(columns), height: 1 / CGFloat(rows))
     }
 
     /// `isBusy` is while the place above the field is taken, as by a recording or a list of suggestions.
@@ -270,7 +327,8 @@ public final class PingoChatPet: UIView {
         if self.walk >= 0 {
             self.laySnow()
         }
-        self.isHidden = self.isBusy || self.walk <= 0 || !(self.isAlwaysThere || PingoChatPet.isWanted)
+        self.isHidden = self.isBusy || (self.walk <= 0 && !self.staysInPlace) || !(self.isAlwaysThere || PingoChatPet.isWanted)
+        self.followSkin()
         // The system draws him by itself, so saving power is no reason to stop. A hot phone is: he stands and blinks.
         let life: Life
         if self.isHidden || self.window == nil {
@@ -318,7 +376,7 @@ public final class PingoChatPet: UIView {
     private func resting() -> CAAnimation {
         let poses = Move.rest.poses
         let pose = CAKeyframeAnimation(keyPath: "contentsRect")
-        pose.values = poses.map { NSValue(cgRect: PingoChatPet.rect($0)) }
+        pose.values = poses.map { NSValue(cgRect: self.rect($0)) }
         pose.calculationMode = .discrete
         pose.duration = Double(poses.count) * PingoChatPet.step
         pose.repeatCount = .infinity
@@ -328,13 +386,13 @@ public final class PingoChatPet: UIView {
     }
 
     private func skating() -> CAAnimation {
-        let script = self.showsSnow ? PingoChatPet.snowScript : PingoChatPet.script
+        let script = self.showsSnow || self.staysInPlace ? PingoChatPet.snowScript : PingoChatPet.script
         let total = script.reduce(0) { $0 + $1.steps }
         let right = self.sprite.position.x
         var rects: [CGRect] = [], places = [right], placeTimes: [NSNumber] = [0]
         for part in script {
             for step in 0 ..< part.steps {
-                rects.append(PingoChatPet.rect(part.move.pose(step)))
+                rects.append(self.rect(part.move.pose(step)))
             }
             places.append(part.way == 0 ? places[places.count - 1] : (part.way < 0 ? right - self.walk : right))
             placeTimes.append(NSNumber(value: Double(rects.count) / Double(total)))
@@ -348,8 +406,8 @@ public final class PingoChatPet: UIView {
         place.keyTimes = placeTimes
         place.calculationMode = .linear
         let side = CAKeyframeAnimation(keyPath: "transform.scale.x")
-        let turns = self.showsSnow ? PingoChatPet.snowTurns : PingoChatPet.turns
-        side.values = turns.indices.map { $0 % 2 == 0 ? -1 : 1 }
+        let turns = self.staysInPlace ? [0] : self.showsSnow ? PingoChatPet.snowTurns : PingoChatPet.turns
+        side.values = self.staysInPlace ? [1] : turns.indices.map { $0 % 2 == 0 ? -1 : 1 }
         side.keyTimes = turns.map { NSNumber(value: Double($0) / Double(total)) } + [1]
         side.calculationMode = .discrete
         let life = CAAnimationGroup()
@@ -372,7 +430,7 @@ public final class PingoChatPet: UIView {
         // From his hand down to the snow; the ball is drawn at the bottom of its picture.
         let hand = CGPoint(x: 11 * dot, y: 15 * dot), air = 4.0, frames = 16
         var places: [CGPoint] = [CGPoint(x: middle, y: floor)], placeTimes = [0.0]
-        var rects = [PingoChatPet.rect(PingoChatPet.ball)], shown: [Float] = [0], times = [0.0]
+        var rects = [self.rect(PingoChatPet.ball)], shown: [Float] = [0], times = [0.0]
         var start = 0.0
         for (i, part) in script.enumerated() {
             if part.move == .scoop {
@@ -387,15 +445,15 @@ public final class PingoChatPet: UIView {
                     places.append(CGPoint(x: from + (to - from) * u, y: floor - hand.y * (1 - u) - 4 * u * (1 - u) * 14 * dot))
                 }
                 times.append(leaves / total)
-                rects.append(PingoChatPet.rect(PingoChatPet.ball))
+                rects.append(self.rect(PingoChatPet.ball))
                 shown.append(1)
                 for (k, pose) in PingoChatPet.burst.enumerated() {
                     times.append((leaves + air + Double(k) * 0.7) / total)
-                    rects.append(PingoChatPet.rect(pose))
+                    rects.append(self.rect(pose))
                     shown.append(1)
                 }
                 times.append((leaves + air + 2.1) / total)
-                rects.append(PingoChatPet.rect(PingoChatPet.ball))
+                rects.append(self.rect(PingoChatPet.ball))
                 shown.append(0)
             }
             start += Double(part.steps)

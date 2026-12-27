@@ -1,5 +1,7 @@
 import Foundation
 import UIKit
+import PhotosUI
+import UniformTypeIdentifiers
 import AsyncDisplayKit
 import Display
 import SwiftSignalKit
@@ -33,6 +35,7 @@ private final class PingoScreen: ViewController {
         case voice
         case update
         case ghost
+        case skin
         case sessions(PingoSessions.Kind)
     }
 
@@ -40,6 +43,7 @@ private final class PingoScreen: ViewController {
     private let kind: Kind
     private var page: PingoPage?
     private var sessions: PingoSessions?
+    private var photoPicker: PingoPhotoPicker?
     private var updates: PingoUpdateSections?
     private var ghost: PingoGhostSections?
     private var isDark: Bool
@@ -103,6 +107,8 @@ private final class PingoScreen: ViewController {
                         kind = .update
                     case .ghost:
                         kind = .ghost
+                    case .skin:
+                        kind = .skin
                     case .sessions:
                         kind = .sessions(.main)
                     case .deletedMedia:
@@ -133,6 +139,20 @@ private final class PingoScreen: ViewController {
                 page = sections
             case .voice:
                 page = PingoVoicePage(core: core, isDark: self.isDark)
+            case .skin:
+                let skin = PingoSkinPage(isDark: self.isDark)
+                skin.choose = { [weak self] done in
+                    guard let self, let window = self.view.window, var top = window.rootViewController else {
+                        return done(nil)
+                    }
+                    while let next = top.presentedViewController {
+                        top = next
+                    }
+                    let picker = PingoPhotoPicker(done)
+                    self.photoPicker = picker
+                    picker.show(over: top, isDark: self.isDark)
+                }
+                page = skin
             case .level:
                 let level = PingoLevelPage(core: core, isDark: self.isDark, shape: pingoLevelShape)
                 level.changed = {
@@ -190,5 +210,39 @@ private final class PingoScreen: ViewController {
             bottom: max(layout.intrinsicInsets.bottom, layout.inputHeight ?? 0.0),
             right: layout.safeInsets.right
         ))
+    }
+}
+
+/// The system's own list of photos. It gives the app only the chosen one, so it needs no permission.
+private final class PingoPhotoPicker: NSObject, PHPickerViewControllerDelegate {
+    private let done: (Result<Data, Error>?) -> Void
+
+    init(_ done: @escaping (Result<Data, Error>?) -> Void) {
+        self.done = done
+        super.init()
+    }
+
+    func show(over controller: UIViewController, isDark: Bool) {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        // Any kind the phone can show, as it is.
+        configuration.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        picker.overrideUserInterfaceStyle = isDark ? .dark : .light
+        controller.present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let photo = results.first?.itemProvider else {
+            return self.done(nil)
+        }
+        let done = self.done
+        photo.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
+            DispatchQueue.main.async {
+                done(data.map { .success($0) } ?? .failure(error ?? CocoaError(.fileReadUnknown)))
+            }
+        }
     }
 }

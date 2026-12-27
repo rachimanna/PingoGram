@@ -135,6 +135,7 @@ public final class PingoSettingsPage: PingoPage {
         case ghost
         case sessions
         case deletedMedia
+        case skin
     }
 
     public var open: ((Destination) -> Void)?
@@ -207,6 +208,7 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Снег в чате", subtitle: isStill ? "Не падает: на iPhone включено «Уменьшение движения»" : isHot ? "Не падает, пока iPhone не остынет" : "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
                 PingoRow(title: "Пинго в чате", subtitle: isStill ? "Стоит на месте: включено «Уменьшение движения»" : isHot ? "Стоит на месте, пока iPhone не остынет" : "Ходит над строкой сообщения", trailing: .toggle(core.isOn(.chatPet))),
                 PingoRow(title: "Снежки Пинго в чате", subtitle: "Собирает снег над строкой сообщения и кидает его", trailing: .toggle(core.isOn(.petSnow)), isEnabled: core.isOn(.chatPet)),
+                PingoRow(title: "Скин Пинго", trailing: .link(PingoSkin.isOn ? "Ваше фото" : "Обычный"), opens: true),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
                 PingoRow(title: "Уровень профиля", trailing: .link(core.level == 0 ? "Настоящий" : "\(core.level)"), opens: true),
@@ -250,11 +252,13 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.replies)
         case (0, 4):
             self.open?(.update)
-        case (2, 5):
-            self.open?(.level)
+        case (2, 3):
+            self.open?(.skin)
         case (2, 6):
-            self.open?(.seal)
+            self.open?(.level)
         case (2, 7):
+            self.open?(.seal)
+        case (2, 8):
             self.open?(.badge)
         case (3, _):
             self.open?(.voice)
