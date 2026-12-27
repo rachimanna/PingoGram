@@ -21,6 +21,8 @@ public:
 		double width = 0.;
 		double scale = 1.; // Of one phone point, for him and his snowballs.
 		double snow = 1.; // The same for the snow on the edge.
+		double way = 0.; // How wide he goes, in the middle of the edge. 0 is all of it.
+		bool throws = true; // Without it he only walks, and there is no snow.
 	};
 
 	Pet();

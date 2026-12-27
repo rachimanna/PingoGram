@@ -10,5 +10,21 @@
     <file alias="pingo-nature-4.jpg">../pingo/pingo-nature-4.jpg</file>
     <file alias="pingo-winter-light.jpg">../pingo/pingo-winter-light.jpg</file>
     <file alias="pingo-winter-dark.jpg">../pingo/pingo-winter-dark.jpg</file>
+    <file alias="pingo-voice-0.mp3">../pingo/pingo-voice-0.mp3</file>
+    <file alias="pingo-voice-1.mp3">../pingo/pingo-voice-1.mp3</file>
+    <file alias="pingo-voice-2.mp3">../pingo/pingo-voice-2.mp3</file>
+    <file alias="pingo-voice-3.mp3">../pingo/pingo-voice-3.mp3</file>
+    <file alias="pingo-voice-4.mp3">../pingo/pingo-voice-4.mp3</file>
+    <file alias="pingo-voice-5.mp3">../pingo/pingo-voice-5.mp3</file>
+    <file alias="pingo-voice-6.mp3">../pingo/pingo-voice-6.mp3</file>
+    <file alias="pingo-voice-7.mp3">../pingo/pingo-voice-7.mp3</file>
+    <file alias="pingo-voice-8.mp3">../pingo/pingo-voice-8.mp3</file>
+    <file alias="pingo-voice-9.mp3">../pingo/pingo-voice-9.mp3</file>
+    <file alias="pingo-voice-10.mp3">../pingo/pingo-voice-10.mp3</file>
+    <file alias="pingo-voice-11.mp3">../pingo/pingo-voice-11.mp3</file>
+    <file alias="pingo-voice-12.mp3">../pingo/pingo-voice-12.mp3</file>
+    <file alias="pingo-voice-13.mp3">../pingo/pingo-voice-13.mp3</file>
+    <file alias="pingo-voice-14.mp3">../pingo/pingo-voice-14.mp3</file>
+    <file alias="pingo-voice-15.mp3">../pingo/pingo-voice-15.mp3</file>
   </qresource>
 </RCC>

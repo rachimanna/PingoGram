@@ -3,6 +3,7 @@
 
 #include <QtCore/QDir>
 #include <QtGui/QFontDatabase>
+#include <QtGui/QPainter>
 #include <QtTest/QTest>
 #include <QtWidgets/QApplication>
 
@@ -104,6 +105,26 @@ int main(int argc, char *argv[]) {
 	shot("small-dark", { 400, 560 }, true, 1);
 	shot("words", { 1440, 836 }, false, 0, 2);
 	shot("voices", { 1440, 836 }, false, 3, 1);
+
+	// Above the field of a wide chat, with snowballs and without.
+	for (const auto throws : { true, false }) {
+		auto chat = QImage(1000 * 2, 200 * 2, QImage::Format_ARGB32_Premultiplied);
+		chat.setDevicePixelRatio(2.);
+		chat.fill(QColor(0x9d, 0xb8, 0x8c));
+		auto p = QPainter(&chat);
+		p.fillRect(0, 154, 1000, 46, Qt::white);
+		auto pet = Pet();
+		pet.paint(p, {
+			.top = 154.,
+			.width = 1000.,
+			.scale = 1.2,
+			.snow = throws ? 0.8 : 0.,
+			.way = 560.,
+			.throws = throws,
+		}, 0.11 * 74);
+		p.end();
+		chat.save(folder + (throws ? "/chat.png" : "/chat-calm.png"));
+	}
 
 	// By mouse and keys, as the user would.
 	auto page = Page(nullptr, look, sections, [] { qInfo("closed"); });

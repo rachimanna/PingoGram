@@ -1140,7 +1140,13 @@ void Page::paintEvent(QPaintEvent *e) {
 	p.setOpacity(1.);
 	if (wide() || over) {
 		p.setPen(Qt::NoPen);
-		p.setBrush((over || _look.dark) ? c.over : c.card);
+		p.setBrush(!_look.dark
+			? (over ? c.over : c.card)
+			: over
+			? QColor(0x38, 0x4e, 0x78)
+			: wide()
+			? QColor(0x2c, 0x3f, 0x63)
+			: c.over);
 		p.drawEllipse(rect);
 	}
 	p.setPen(c.text);

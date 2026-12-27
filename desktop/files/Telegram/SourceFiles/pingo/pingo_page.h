@@ -73,6 +73,9 @@ public:
 	~Page();
 
 	void open(int section, bool animated = true);
+	[[nodiscard]] int section() const {
+		return _open;
+	}
 	// Leaves the list if one is open. False: there was none.
 	bool back();
 

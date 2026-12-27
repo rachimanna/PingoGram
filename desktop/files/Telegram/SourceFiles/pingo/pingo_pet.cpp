@@ -82,6 +82,14 @@ template <size_t Count>
 	return keys.back().value;
 }
 
+[[nodiscard]] double Way(const Pet::Edge &edge) {
+	return (edge.way > 0.) ? std::min(edge.way, edge.width) : edge.width;
+}
+
+[[nodiscard]] double Walk(const Pet::Edge &edge) {
+	return std::max(Way(edge) / edge.scale - kCellWidth * kDot, 0.);
+}
+
 // Crumbs that fly when he digs and when a ball bursts.
 void Scatter(
 		std::vector<Thing> &to,
@@ -128,7 +136,10 @@ void Smoke(
 	});
 }
 
-[[nodiscard]] std::vector<Thing> ThingsAt(double walk, double time) {
+[[nodiscard]] std::vector<Thing> ThingsAt(
+		const Pet::Edge &edge,
+		double time) {
+	const auto walk = Walk(edge);
 	auto total = 0;
 	for (const auto &part : kParts) {
 		total += part.steps;
@@ -149,16 +160,18 @@ void Smoke(
 		? (36 + step % 4)
 		: (part->move == Move::Rest)
 		? (16 + step / 2 % 10)
-		: (26 + kThrowing[step / 2 % kThrowing.size()]);
+		: edge.throws
+		? (26 + kThrowing[step / 2 % kThrowing.size()])
+		: (16 + step / 2 % 10);
 	auto result = std::vector<Thing>();
 	result.push_back({
 		.source = QRectF(pose * 84., 0., 84., 72.),
-		.place = QPointF(x, kDepth + kCellHeight * kDot / 2.),
+		.place = QPointF(x, (edge.throws ? kDepth : 0.) + kCellHeight * kDot / 2.),
 		.size = width,
 		.mirrored = part->left,
 		.pose = true,
 	});
-	if (part->target < 0.) {
+	if (part->target < 0. || !edge.throws) {
 		return result;
 	}
 	const auto way = part->left ? -1. : 1.;
@@ -231,14 +244,13 @@ void Smoke(
 	const auto width = thing.size * edge.scale;
 	const auto height = width * thing.source.height() / thing.source.width();
 	return QRectF(
-		edge.left + thing.place.x() * edge.scale - width / 2.,
+		edge.left
+			+ (edge.width - Way(edge)) / 2.
+			+ thing.place.x() * edge.scale
+			- width / 2.,
 		edge.top - thing.place.y() * edge.scale - height / 2.,
 		width,
 		height);
-}
-
-[[nodiscard]] double Walk(const Pet::Edge &edge) {
-	return std::max(edge.width / edge.scale - kCellWidth * kDot, 0.);
 }
 
 } // namespace
@@ -308,7 +320,7 @@ void Pet::paint(QPainter &p, const Edge &edge, double time) {
 	const auto smooth = p.testRenderHint(QPainter::SmoothPixmapTransform);
 	p.setRenderHint(QPainter::SmoothPixmapTransform);
 	const auto opacity = p.opacity();
-	for (const auto &thing : ThingsAt(Walk(edge), time)) {
+	for (const auto &thing : ThingsAt(edge, time)) {
 		const auto rect = RectOf(thing, edge);
 		p.setOpacity(opacity * thing.light);
 		if (thing.mirrored) {
@@ -320,7 +332,7 @@ void Pet::paint(QPainter &p, const Edge &edge, double time) {
 		if (thing.mirrored) {
 			p.restore();
 		}
-		if (thing.pose) {
+		if (thing.pose && edge.throws) {
 			// The snow in front of him hides his soles, a ball that lands goes into it.
 			p.setOpacity(opacity);
 			paintSnow(p, edge);
@@ -332,7 +344,7 @@ void Pet::paint(QPainter &p, const Edge &edge, double time) {
 
 QRectF Pet::bounds(const Edge &edge, double time) const {
 	auto result = QRectF();
-	for (const auto &thing : ThingsAt(Walk(edge), time)) {
+	for (const auto &thing : ThingsAt(edge, time)) {
 		result = result.united(RectOf(thing, edge));
 	}
 	return result.adjusted(-2., -2., 2., 2.);
