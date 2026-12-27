@@ -35,6 +35,8 @@ final class PingoVoiceNet: @unchecked Sendable {
     private var networks: PingoVoiceWorker?
     private var lateJobs = 0
     private var pace: UInt32 = 0
+    /// What the phone keeps up with while it is cool.
+    private var bestPace: UInt32 = 0
     /// iOS closes an app that keeps the processor busy in the background, and one that takes too much memory anywhere.
     /// The voice gets simpler before that.
     private var isInBackground = false
@@ -59,6 +61,9 @@ final class PingoVoiceNet: @unchecked Sendable {
         on(UIApplication.didEnterBackgroundNotification) { $0.set(background: true) }
         on(UIApplication.willEnterForegroundNotification) { $0.set(background: false) }
         on(UIApplication.didReceiveMemoryWarningNotification) { $0.makeRoom() }
+        on(PingoHeat.changed) { net in
+            net.loading.async { net.followHeat() }
+        }
         #endif
     }
 
@@ -67,6 +72,30 @@ final class PingoVoiceNet: @unchecked Sendable {
         self.isInBackground = background
         self.watch = nil
         self.lock.unlock()
+    }
+
+    /// Short pieces cost more, so a warm phone gets longer ones, and short ones again when it has cooled.
+    private func followHeat() {
+        self.working.lock()
+        defer { self.working.unlock() }
+        guard self.networks != nil else {
+            return
+        }
+        self.pace = min(self.bestPace, PingoVoiceNet.mostPace)
+        self.lateJobs = 0
+        pingo_voice_live_pace(self.pace)
+    }
+
+    private static var mostPace: UInt32 {
+        #if canImport(UIKit)
+        switch PingoHeat.current {
+        case .cool: return 3
+        case .warm: return 2
+        case .hot: return 0
+        }
+        #else
+        return 3
+        #endif
     }
 
     private func makeRoom() {
@@ -200,11 +229,8 @@ final class PingoVoiceNet: @unchecked Sendable {
         self.networks = networks
         self.lateJobs = 0
         self.speed = speed
-        self.pace = PingoVoiceNet.slowest.lastIndex { speed < $0 * 0.75 }.map(UInt32.init) ?? 0
-        if ProcessInfo.processInfo.isLowPowerModeEnabled {
-            // Short pieces cost more.
-            self.pace = min(self.pace, 1)
-        }
+        self.bestPace = PingoVoiceNet.slowest.lastIndex { speed < $0 * 0.75 }.map(UInt32.init) ?? 0
+        self.pace = min(self.bestPace, PingoVoiceNet.mostPace)
         pingo_voice_live_pace(self.pace)
         self.working.unlock()
         self.set(.ready)
@@ -273,6 +299,7 @@ final class PingoVoiceNet: @unchecked Sendable {
                     return false
                 }
                 self.pace -= 1
+                self.bestPace = self.pace
                 pingo_voice_live_pace(self.pace)
             }
         }

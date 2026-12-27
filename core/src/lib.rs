@@ -38,6 +38,8 @@ pub struct State {
     pub ignore_protected: bool,
     /// Pingo on the message field was turned off. The other way round from the rest: files written before him show him.
     pub chat_pet_off: bool,
+    /// Pingo gathers snow in chats and throws it.
+    pub pet_snow: bool,
     /// Which badge waits behind the camera cutout. The app knows what the numbers mean.
     pub badge: u32,
     /// The level the user's own profile shows on this phone; 0 is the real one.

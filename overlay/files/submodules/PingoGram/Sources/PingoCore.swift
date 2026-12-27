@@ -20,6 +20,7 @@ public final class PingoCore: @unchecked Sendable {
         case ghostTyping = 13
         case ghostStories = 14
         case ghostScreenshots = 15
+        case petSnow = 16
 
         /// What ghost mode hides from others.
         public static let ghost: [Feature] = [.ghostOnline, .ghostRead, .ghostTyping, .ghostStories, .ghostScreenshots]

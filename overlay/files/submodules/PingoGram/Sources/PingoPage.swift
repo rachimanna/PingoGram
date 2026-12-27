@@ -141,7 +141,7 @@ public final class PingoSettingsPage: PingoPage {
     public var tabsChanged: (() -> Void)?
 
     private let core: PingoCore
-    private let pet = PingoChatPet(isAlwaysThere: true)
+    private let pet = PingoChatPet(isAlwaysThere: true, isInSnow: true)
     private let cards = [PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView(), PingoCardView()]
     /// Above every card but the first, where Pingo is.
     private let headings = ["Приватность", "Оформление", "Голос", "Сохранение"].map { PingoPlateLabel(heading: true, $0) }
@@ -166,6 +166,7 @@ public final class PingoSettingsPage: PingoPage {
         }
         self.scroll.addSubview(self.pet)
         NotificationCenter.default.addObserver(self, selector: #selector(self.motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(self.motionChanged), name: PingoHeat.changed, object: nil)
         self.reload(animated: false)
     }
 
@@ -188,7 +189,7 @@ public final class PingoSettingsPage: PingoPage {
         let core = self.core, words = core.filterRules.count
         let ghosts = PingoCore.Feature.ghost.filter { core.isOn($0) }.count
         // Otherwise it looks as if they were broken.
-        let isStill = UIAccessibility.isReduceMotionEnabled
+        let isStill = UIAccessibility.isReduceMotionEnabled, isHot = PingoHeat.current == .hot
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         var models: [[PingoRow]] = [
             [
@@ -203,8 +204,9 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Режим призрака", subtitle: "Не в сети, не прочитано, не печатаете", trailing: .link(ghosts == 0 ? "Выключен" : ghosts == PingoCore.Feature.ghost.count ? "Включён" : "Частично"), opens: true),
             ],
             [
-                PingoRow(title: "Снег в чате", subtitle: isStill ? "Не падает: на iPhone включено «Уменьшение движения»" : "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
-                PingoRow(title: "Пинго в чате", subtitle: isStill ? "Стоит на месте: включено «Уменьшение движения»" : "Катается по строке ввода", trailing: .toggle(core.isOn(.chatPet))),
+                PingoRow(title: "Снег в чате", subtitle: isStill ? "Не падает: на iPhone включено «Уменьшение движения»" : isHot ? "Не падает, пока iPhone не остынет" : "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
+                PingoRow(title: "Пинго в чате", subtitle: isStill ? "Стоит на месте: включено «Уменьшение движения»" : isHot ? "Стоит на месте, пока iPhone не остынет" : "Ходит над строкой сообщения", trailing: .toggle(core.isOn(.chatPet))),
+                PingoRow(title: "Снежки Пинго в чате", subtitle: "Собирает снег над строкой сообщения и кидает его", trailing: .toggle(core.isOn(.petSnow)), isEnabled: core.isOn(.chatPet)),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
                 PingoRow(title: "Иконка приложения", trailing: .link(PingoIcon.current.title), opens: true),
                 PingoRow(title: "Уровень профиля", trailing: .link(core.level == 0 ? "Настоящий" : "\(core.level)"), opens: true),
@@ -248,11 +250,11 @@ public final class PingoSettingsPage: PingoPage {
             self.open?(.replies)
         case (0, 4):
             self.open?(.update)
-        case (2, 4):
-            self.open?(.level)
         case (2, 5):
-            self.open?(.seal)
+            self.open?(.level)
         case (2, 6):
+            self.open?(.seal)
+        case (2, 7):
             self.open?(.badge)
         case (3, _):
             self.open?(.voice)
@@ -293,6 +295,9 @@ public final class PingoSettingsPage: PingoPage {
             NotificationCenter.default.post(name: PingoChatSnow.changed, object: nil)
         case (2, 1):
             self.core.set(.chatPet, on: on)
+            NotificationCenter.default.post(name: PingoChatPet.changed, object: nil)
+        case (2, 2):
+            self.core.set(.petSnow, on: on)
             NotificationCenter.default.post(name: PingoChatPet.changed, object: nil)
         case (3, _):
             PingoVoice.choose(on ? PingoVoice(rawValue: self.core.voice) ?? .alina : nil)

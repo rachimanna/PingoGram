@@ -1148,7 +1148,7 @@ void pingoSetVoiceFilter(void (* _Nullable filter)(int16_t * _Nullable samples, 
 """, 1),
     ("submodules/TelegramUI/BUILD", "        \"//submodules/TelegramVoip:TelegramVoip\",\n", "        \"//submodules/TelegramVoip:TelegramVoip\",\n        \"//submodules/TgVoipWebrtc:TgVoipWebrtc\",\n", 1),
     (APP, "import TelegramVoip\n", "import TelegramVoip\nimport TgVoipWebrtc\n", 1),
-    (APP, "Application Support/PingoGram-settings\")\n", "Application Support/PingoGram-settings\")\n        pingoSetVoiceFilter(PingoVoiceCall.filter)\n        PingoVoiceCall.start()\n", 1),
+    (APP, "Application Support/PingoGram-settings\")\n", "Application Support/PingoGram-settings\")\n        PingoHeat.start()\n        pingoSetVoiceFilter(PingoVoiceCall.filter)\n        PingoVoiceCall.start()\n", 1),
 
     # Voice messages. The timer and the level follow the microphone, as the changed voice comes a little later.
     (RECORDER, "import FFMpegBinding\n", "import FFMpegBinding\nimport PingoGram\n", 1),

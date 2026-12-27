@@ -51,7 +51,7 @@ fn write(s: &State, with_deleted: bool) -> Vec<u8> {
     o.extend_from_slice(MAGIC);
     // The copy of the settings has no such list, so older builds can read it too.
     u(&mut o, if with_deleted { VERSION } else { 1 });
-    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3 | u32::from(s.session_copies) << 4 | u32::from(s.keep_oneshot) << 5 | u32::from(s.keep_stories) << 6 | u32::from(s.ignore_protected) << 7 | u32::from(s.chat_pet_off) << 8 | u32::from(s.verified) << 9 | u32::from(s.seal & 7) << 10 | u32::from(s.voice_on) << 13 | u32::from(s.voice & 31) << 14 | (s.voice_pitch as u32 & 31) << 19 | u32::from(s.ghost & 31) << 24);
+    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3 | u32::from(s.session_copies) << 4 | u32::from(s.keep_oneshot) << 5 | u32::from(s.keep_stories) << 6 | u32::from(s.ignore_protected) << 7 | u32::from(s.chat_pet_off) << 8 | u32::from(s.verified) << 9 | u32::from(s.seal & 7) << 10 | u32::from(s.voice_on) << 13 | u32::from(s.voice & 31) << 14 | (s.voice_pitch as u32 & 31) << 19 | u32::from(s.ghost & 31) << 24 | u32::from(s.pet_snow) << 29);
     // The level sits above the badge: files written before it have zeros there.
     u(&mut o, s.badge & 0xffff | u32::from(s.level) << 16);
     u(&mut o, s.tabs.bits());
@@ -101,6 +101,7 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
     s.ignore_protected = f & 128 != 0;
     s.chat_pet_off = f & 256 != 0;
     s.verified = f & 512 != 0;
+    s.pet_snow = f & 1 << 29 != 0;
     s.ghost = (f >> 24 & 31) as u8;
     s.seal = (f >> 10 & 7) as u8;
     s.voice_on = f & 1 << 13 != 0;

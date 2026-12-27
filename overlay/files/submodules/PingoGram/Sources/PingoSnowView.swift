@@ -18,6 +18,9 @@ final class PingoSnowView: UIView {
     private var laidOut = CGSize.zero
     private var isFalling = false
     private var isMoving = false
+    private var heat = PingoHeat.cool
+    /// On a warm phone.
+    private static let few = 18
     private let place: Place
 
     init(_ place: Place) {
@@ -40,7 +43,7 @@ final class PingoSnowView: UIView {
                 duration: middle ? .random(in: 19 ... 27) : .random(in: 28 ... 40), phase: .random(in: 0 ... 1)
             ))
         }
-        for name in [UIAccessibility.reduceMotionStatusDidChangeNotification, UIApplication.didBecomeActiveNotification] {
+        for name in [UIAccessibility.reduceMotionStatusDidChangeNotification, UIApplication.didBecomeActiveNotification, PingoHeat.changed] {
             NotificationCenter.default.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
     }
@@ -53,8 +56,8 @@ final class PingoSnowView: UIView {
             guard let self else {
                 return
             }
-            let moves = self.isFalling && !UIAccessibility.isReduceMotionEnabled
-            if moves != self.isMoving || (moves && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
+            let moves = self.shouldMove
+            if self.heat != PingoHeat.current || moves != self.isMoving || (moves && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
                 self.restart()
             }
         }
@@ -125,23 +128,31 @@ final class PingoSnowView: UIView {
         }
     }
 
+    private var shouldMove: Bool {
+        return self.isFalling && !UIAccessibility.isReduceMotionEnabled && PingoHeat.current != .hot
+    }
+
     private func restart() {
         let size = self.laidOut
         guard size.width > 0 else {
             return
         }
-        let moves = self.isFalling && !UIAccessibility.isReduceMotionEnabled
+        let moves = self.shouldMove
         self.isMoving = moves
-        for flake in self.flakes {
+        self.heat = PingoHeat.current
+        for (i, flake) in self.flakes.enumerated() {
+            // The big and the small ones thin out alike.
+            let isLeftOut = self.heat != .cool && i * PingoSnowView.few % self.flakes.count >= PingoSnowView.few
             func place(_ u: CGFloat) -> CGPoint {
                 return CGPoint(x: flake.x * (size.width + 20) - 10 + sin(u * 2 * .pi * flake.turns + flake.shift) * flake.sway, y: -30 + u * (size.height + 60))
             }
             flake.layer.removeAllAnimations()
             withoutAnimation {
+                flake.layer.isHidden = isLeftOut
                 flake.layer.position = place(flake.phase)
                 flake.layer.transform = CATransform3DMakeRotation(flake.angle, 0, 0, 1)
             }
-            guard moves else {
+            guard moves, !isLeftOut else {
                 continue
             }
             let path = CAKeyframeAnimation(keyPath: "position")

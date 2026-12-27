@@ -14,7 +14,7 @@ public final class PingoUpdateScreen: UIViewController {
     private let updateButton = UIButton(type: .custom), laterButton = UIButton(type: .custom)
 
     /// His poses in the picture: a hop, then looking around.
-    private static let poses = 26, cell = CGSize(width: 42, height: 36), hop = 8 ..< 16, rest = 16 ..< 26
+    private static let poses = 44, cell = CGSize(width: 42, height: 36), hop = 8 ..< 16, rest = 16 ..< 26
     /// Where the open snow begins in the photo, from its top.
     private static let horizon: CGFloat = 0.695
 
