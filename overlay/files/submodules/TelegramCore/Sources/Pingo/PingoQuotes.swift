@@ -23,8 +23,12 @@ func pingoQuoteDeleted(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId, acc
         }
         quoted.insert(subject.messageId)
         let answers = messages.indices.filter { deleted(messages[$0].1)?.messageId == subject.messageId }
-        // Keep the original reply unless its replacement can actually be sent.
-        // In particular, stickers and video notes have no caption.
+        // Even without a quote the reply goes: the server may refuse one to a message it no longer has, and a sticker or a
+        // round video has no text to quote in. The place stays, or it would leave the topic or the comments.
+        let place = pingoReplyPlace(source, peerId: peerId, account: account, transaction: transaction)
+        for answer in answers {
+            result[answer].1 = messages[answer].1.pingoWithoutReply(place: place)
+        }
         // An album shows its caption only when a single picture has one.
         let able = answers.filter { messages[$0].1.pingoCanCarryQuote }
         guard let first = able.first else {
@@ -32,7 +36,6 @@ func pingoQuoteDeleted(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId, acc
         }
         let isPremium = transaction.getPeer(account.peerId)?.isPremium == true
         let captionLimit = UserLimitsConfiguration(appConfiguration: currentAppConfiguration(transaction: transaction), isPremium: isPremium).maxCaptionLength
-        let place = pingoReplyPlace(source, peerId: peerId, account: account, transaction: transaction)
         let showsAuthor = peerId.namespace != Namespaces.Peer.CloudUser || source.id.peerId != peerId
         let candidates: [Int]
         if let album = messages[first].1.groupingKey {
@@ -44,12 +47,8 @@ func pingoQuoteDeleted(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId, acc
             candidates = able.filter { messages[$0].1.groupingKey == nil }
         }
         for carrier in candidates {
-            let original = messages[carrier].1.pingoWithoutReply(place: place)
-            guard let replacement = original.pingoWithQuote(of: source, chosen: subject.quote, showsAuthor: showsAuthor, captionLimit: Int(captionLimit)) else {
+            guard let replacement = result[carrier].1.pingoWithQuote(of: source, chosen: subject.quote, showsAuthor: showsAuthor, captionLimit: Int(captionLimit)) else {
                 continue
-            }
-            for answer in answers {
-                result[answer].1 = messages[answer].1.pingoWithoutReply(place: place)
             }
             result[carrier].1 = replacement
             break
