@@ -59,7 +59,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/out"
           RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable and (.supportedDeviceTypes | length) > 9)][-1].identifier')
           TYPES=$(xcrun simctl list runtimes -j | jq -r --arg r "$RUNTIME" '.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[].identifier')
-          BIG=$(grep -E 'iPhone-1[0-9](-Pro)?$' <<< "$TYPES" | tail -1); SMALL=$(grep -E 'iPhone-(SE|16e|17e|13-mini)' <<< "$TYPES" | head -1)
+          BIG=$({ grep -E 'iPhone-17-Pro$' || grep -E 'iPhone-1[0-9](-Pro)?$'; } <<< "$TYPES" | tail -1); SMALL=$(grep -E 'iPhone-(SE|16e|17e|13-mini)' <<< "$TYPES" | head -1)
           echo "$RUNTIME $BIG $SMALL"
           [ -n "$BIG$SMALL" ] || { xcrun simctl list runtimes; exit 1; }
           for type in $BIG $SMALL; do
@@ -68,6 +68,7 @@ jobs:
             xcrun simctl install "$id" "$RUNNER_TEMP/Look.app"
             for kind in light home homedark more voice voicedark seal icon skin pet petdark; do
               if [[ "$kind" == *dark ]]; then xcrun simctl ui "$id" appearance dark; else xcrun simctl ui "$id" appearance light; fi
+              sleep 1
               xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "${kind%dark}"; sleep 5
               xcrun simctl io "$id" screenshot "$RUNNER_TEMP/out/${type##*.}-$kind.png"
             done
