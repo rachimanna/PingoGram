@@ -161,7 +161,9 @@ void Smoke(
 	const auto x = width / 2. + walk * (from
 		+ (part->end - from) * at / part->steps);
 	const auto step = int(at);
-	const auto pose = (part->move == Move::Walk)
+	const auto pose = edge.asleep
+		? 25 // Closed eyes in the original resting sequence.
+		: (part->move == Move::Walk)
 		? (36 + step % 4)
 		: (part->move == Move::Rest)
 		? (16 + step / 2 % 10)
@@ -176,7 +178,7 @@ void Smoke(
 		.mirrored = part->left,
 		.pose = true,
 	});
-	if (part->target < 0. || !edge.throws) {
+	if (part->target < 0. || !edge.throws || edge.asleep) {
 		return result;
 	}
 	const auto way = part->left ? -1. : 1.;
@@ -279,6 +281,21 @@ double Pet::Height(const Edge &edge) {
 		+ Walk(edge) * 0.09) * edge.scale;
 }
 
+double Pet::finishThrow(double time) {
+	auto total = 0;
+	for (const auto &part : kParts) {
+		total += part.steps;
+	}
+	auto at = std::fmod(time / kStep, double(total));
+	for (const auto &part : kParts) {
+		if (at < part.steps) {
+			return (part.move == Move::Scoop) ? (part.steps - at) * kStep : 0.;
+		}
+		at -= part.steps;
+	}
+	return 0.;
+}
+
 Ledge::Ledge() : _picture(Picture("pingo-ledge.png")) {
 }
 
@@ -364,6 +381,21 @@ void Pet::paint(QPainter &p, const Edge &edge, double time) {
 				height));
 		}
 		if (thing.mirrored) {
+			p.restore();
+		}
+		if (thing.pose && edge.asleep) {
+			p.save();
+			auto font = p.font();
+			font.setPixelSize(int(11 * edge.scale));
+			font.setBold(true);
+			p.setFont(font);
+			const auto at = QPointF(
+				rect.center().x() + ((rect.center().x() > edge.width / 2.) ? -24. : 7.) * edge.scale,
+				rect.top() + 10. * edge.scale);
+			p.setPen(QColor(0, 0, 0, 165));
+			p.drawText(at + QPointF(0., edge.scale), QStringLiteral("z Z"));
+			p.setPen(Qt::white);
+			p.drawText(at, QStringLiteral("z Z"));
 			p.restore();
 		}
 		if (thing.pose && edge.throws) {

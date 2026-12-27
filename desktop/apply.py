@@ -157,6 +157,9 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     include(SRC + "settings/sections/settings_main.cpp", "settings/sections/settings_main.h", SHOW),
     (SRC + "settings/sections/settings_main.cpp", "	builder.addSectionButton({\n		.title = tr::lng_settings_section_notify(),\n", "	builder.addButton({\n		.id = u\"main/pingogram\"_q,\n		.title = rpl::single(u\"PingoGram\"_q),\n		.icon = { &st::menuIconPingo },\n		.onClick = [=] { PingoGram::ShowSettings(controller); },\n		.keywords = { u\"pingo\"_q, u\"пинго\"_q, u\"призрак\"_q, u\"голос\"_q },\n	});\n\n	builder.addSectionButton({\n		.title = tr::lng_settings_section_notify(),\n", 1),
     include(SRC + "history/history_widget.cpp", "history/history_widget.h", SHOW),
+    (SRC + "history/history_widget.cpp", "void HistoryWidget::fieldChanged() {\n", "void HistoryWidget::fieldChanged() {\n\tPingoGram::ChatInputChanged(this);\n", 1),
+    include(SRC + "history/view/controls/history_view_compose_controls.cpp", "history/view/controls/history_view_compose_controls.h", SHOW),
+    (SRC + "history/view/controls/history_view_compose_controls.cpp", "void ComposeControls::fieldChanged() {\n", "void ComposeControls::fieldChanged() {\n\tPingoGram::ChatInputChanged(_field.get());\n", 1),
     (SRC + "history/history_widget.cpp", "	setupSendAsToggle();\n	orderWidgets();\n", "	setupSendAsToggle();\n	PingoGram::AddChatPet(_scroll.data());\n	orderWidgets();\n", 1),
     (SRC + "history/history_widget.cpp", "void HistoryWidget::orderWidgets() {\n", "void HistoryWidget::orderWidgets() {\n	PingoGram::RaiseChatPet(this);\n", 1),
 

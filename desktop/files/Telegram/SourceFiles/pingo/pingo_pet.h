@@ -40,6 +40,7 @@ public:
 		double snow = 1.; // The same for the snow on the edge.
 		double way = 0.; // How wide he goes, in the middle of the edge. 0 is all of it.
 		bool throws = true; // Without it he only walks, and there is no snow.
+		bool asleep = false;
 	};
 
 	Pet();
@@ -53,6 +54,7 @@ public:
 
 	// How far above the edge he reaches when a ball flies highest.
 	[[nodiscard]] static double Height(const Edge &edge);
+	[[nodiscard]] static double finishThrow(double time);
 
 	void paintSnow(QPainter &p, const Edge &edge);
 	// `time` in seconds since he set out.

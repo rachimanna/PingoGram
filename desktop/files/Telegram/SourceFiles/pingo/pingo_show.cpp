@@ -38,6 +38,7 @@ namespace {
 
 constexpr auto kPetName = "pingo_chat_pet";
 constexpr auto kPetFrame = 33;
+constexpr auto kPetIdleMs = 40000;
 // A little larger than on the phone: the screen is farther away.
 constexpr auto kPetScale = 1.2;
 // On a wide window he keeps to the middle, or his feet would slide.
@@ -557,6 +558,7 @@ void SettingsLayer::resizeEvent(QResizeEvent *e) {
 class ChatPet final : public QWidget {
 public:
 	explicit ChatPet(not_null<QWidget*> scroll);
+	void inputChanged();
 
 protected:
 	bool eventFilter(QObject *object, QEvent *e) override;
@@ -573,6 +575,8 @@ private:
 
 	const not_null<QWidget*> _scroll;
 	Pet _pet;
+	QTimer _idle;
+	bool _asleep = false;
 	QTimer _timer;
 	QElapsedTimer _clock;
 	double _walked = 0.; // Before the clock was started.
@@ -591,6 +595,21 @@ ChatPet::ChatPet(not_null<QWidget*> scroll)
 	setFocusPolicy(Qt::NoFocus);
 	_scroll->installEventFilter(this);
 	_timer.setInterval(kPetFrame);
+	_idle.setSingleShot(true);
+	_idle.setTimerType(Qt::PreciseTimer);
+	connect(&_idle, &QTimer::timeout, this, [this] {
+		if (!_on || !isVisible() || _asleep) {
+			return;
+		}
+		const auto delay = _throws ? Pet::finishThrow(time()) : 0.;
+		if (delay > 0. && _clock.isValid()) {
+			_idle.start(int(delay * 1000.) + 20);
+			return;
+		}
+		_asleep = true;
+		tick();
+		update();
+	});
 	connect(&_timer, &QTimer::timeout, this, [=] { tick(); });
 	Changes() | rpl::on_next([=] { refresh(); }, _lifetime);
 	refresh();
@@ -606,7 +625,19 @@ Pet::Edge ChatPet::edge() const {
 		.snow = snow,
 		.way = kPetWay * scale,
 		.throws = _throws,
+		.asleep = _asleep,
 	};
+}
+
+void ChatPet::inputChanged() {
+	if (!_on || !isVisible()) {
+		return;
+	}
+	_idle.start(kPetIdleMs);
+	if (base::take(_asleep)) {
+		tick();
+		update();
+	}
 }
 
 double ChatPet::time() const {
@@ -615,6 +646,7 @@ double ChatPet::time() const {
 
 bool ChatPet::goes() const {
 	return _on
+		&& !_asleep
 		&& isVisible()
 		&& window()->isActiveWindow()
 		&& !anim::Disabled()
@@ -645,6 +677,12 @@ void ChatPet::place() {
 }
 
 void ChatPet::tick() {
+	if (!_on || !isVisible()) {
+		_idle.stop();
+		_asleep = false;
+	} else if (!_asleep && !_idle.isActive()) {
+		_idle.start(kPetIdleMs);
+	}
 	if (!goes()) {
 		if (_clock.isValid()) {
 			_walked = time();
@@ -978,6 +1016,18 @@ void RaiseChatPet(not_null<QWidget*> chat) {
 		Qt::FindDirectChildrenOnly);
 	if (pet) {
 		pet->raise();
+	}
+}
+
+void ChatInputChanged(QWidget *field) {
+	for (auto parent = field; parent; parent = parent->parentWidget()) {
+		const auto pet = parent->findChild<QWidget*>(
+			QString::fromLatin1(kPetName),
+			Qt::FindDirectChildrenOnly);
+		if (pet) {
+			static_cast<ChatPet*>(pet)->inputChanged();
+			return;
+		}
 	}
 }
 

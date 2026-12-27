@@ -1078,6 +1078,7 @@ public class ChatMessageBackground: ASDisplayNode {
         "//submodules/TelegramUI/Components/AgentConnectScreen",
 """, 1),
     (INPUT + "Sources/ChatTextInputPanelNode.swift", "import RichTextEditorCore\n", "import RichTextEditorCore\nimport PingoGram\n", 1),
+    (INPUT + "Sources/ChatTextInputPanelNode.swift", "        self.dictationStorage?.userEditedText()\n", "        self.pingoPet?.inputChanged()\n        self.dictationStorage?.userEditedText()\n", 1),
     (INPUT + "Sources/ChatTextInputPanelNode.swift", "    private let accessoryPanelContainer: UIView\n",
      """    private let accessoryPanelContainer: UIView
     public var pingoIsWelcome = false

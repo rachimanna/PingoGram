@@ -72,7 +72,11 @@ public final class PingoChatPet: UIView {
     private var walk: CGFloat = -1
     /// When he set out. A new width or a page that comes back finds him where he would be anyway.
     private var began: CFTimeInterval?
-    private enum Life { case none, still, moving }
+    private enum Life { case none, still, moving, asleep }
+    private var idleTimer: Timer?
+    private var sleepingSince: CFTimeInterval?
+    private var sleepMark: UILabel?
+    private static let idleDelay: TimeInterval = 40
     private var life = Life.none
     private var heat = PingoHeat.cool
     /// What he says about an update, now and then.
@@ -298,6 +302,93 @@ public final class PingoChatPet: UIView {
         self.refresh()
     }
 
+    /// Actual edits, not changes to the field's height, cursor or keyboard.
+    public func inputChanged() {
+        guard !self.isAlwaysThere else { return }
+        if self.sleepingSince != nil {
+            self.wake()
+            self.refresh()
+        } else {
+            self.idleTimer?.fireDate = Date(timeIntervalSinceNow: Self.idleDelay)
+        }
+    }
+
+    private func wake() {
+        if let since = self.sleepingSince, let began = self.began {
+            self.began = began + (CACurrentMediaTime() - since)
+        }
+        self.sleepingSince = nil
+        self.sleepMark?.removeFromSuperview()
+        self.sleepMark = nil
+    }
+
+    private func scheduleSleep(after delay: TimeInterval) {
+        guard !self.isAlwaysThere, self.idleTimer == nil else { return }
+        self.idleTimer = Timer.scheduledTimer(timeInterval: delay, target: self, selector: #selector(self.restIfIdle(_:)), userInfo: nil, repeats: false)
+    }
+
+    @objc private func restIfIdle(_ timer: Timer) {
+        guard timer === self.idleTimer else { return }
+        self.idleTimer = nil
+        guard self.life == .moving, self.window != nil, let began = self.began else { return }
+        let now = CACurrentMediaTime()
+        let steps = Double(self.script.reduce(0) { $0 + $1.steps })
+        var phase = ((now - began) / PingoChatPet.step).truncatingRemainder(dividingBy: steps)
+        for part in self.script {
+            if phase < Double(part.steps) {
+                // Finish any jump or throw before resting on the edge.
+                if part.move == .jump || part.move == .scoop {
+                    self.scheduleSleep(after: (Double(part.steps) - phase) * PingoChatPet.step + 0.02)
+                    return
+                }
+                break
+            }
+            phase -= Double(part.steps)
+        }
+        self.sleepingSince = now
+        self.refresh()
+    }
+
+    private func showSleep() {
+        let visible = self.sprite.presentation() ?? self.sprite
+        let x = min(self.walk + Self.size.width / 2, max(Self.size.width / 2, visible.position.x))
+        let left = visible.transform.m11 < 0
+        let sleep = CAAnimationGroup()
+        func hold(_ key: String, _ value: Any) -> CABasicAnimation {
+            let animation = CABasicAnimation(keyPath: key)
+            animation.fromValue = value
+            animation.toValue = value
+            animation.duration = 1
+            return animation
+        }
+        // His existing blink frame, including when a custom skin is worn.
+        sleep.animations = [hold("contentsRect", NSValue(cgRect: self.rect(25))), hold("position.x", x), hold("transform.scale.x", left ? -1 : 1)]
+        sleep.duration = 1
+        sleep.repeatCount = .infinity
+        self.sprite.add(sleep, forKey: "life")
+        let mark = self.sleepMark ?? UILabel()
+        mark.isUserInteractionEnabled = false
+        mark.isAccessibilityElement = false
+        mark.text = "z Z"
+        mark.textColor = .white
+        mark.shadowColor = UIColor.black.withAlphaComponent(0.65)
+        mark.shadowOffset = CGSize(width: 0, height: 1)
+        mark.font = .systemFont(ofSize: 11, weight: .bold)
+        mark.sizeToFit()
+        mark.frame.origin = CGPoint(x: x > self.bounds.midX ? x - 24 : x + 7, y: 1)
+        if self.sleepMark == nil {
+            self.sleepMark = mark
+            self.addSubview(mark)
+        }
+        let breath = CABasicAnimation(keyPath: "opacity")
+        breath.fromValue = 0.45
+        breath.toValue = 1
+        breath.duration = 1.4
+        breath.autoreverses = true
+        breath.repeatCount = .infinity
+        mark.layer.add(breath, forKey: "sleep")
+    }
+
     /// Some of these come on other threads.
     @objc private func somethingChanged() {
         DispatchQueue.main.async { [weak self] in
@@ -369,7 +460,14 @@ public final class PingoChatPet: UIView {
                     self.say("Обнови меня")
                 }
             }
-            life = self.note != nil ? .still : .moving
+            life = self.note != nil ? .still : (self.sleepingSince == nil ? .moving : .asleep)
+        }
+        if life == .moving {
+            self.scheduleSleep(after: Self.idleDelay)
+        } else {
+            self.idleTimer?.invalidate()
+            self.idleTimer = nil
+            if life != .asleep { self.wake() }
         }
         guard life != self.life || (life != .none && self.sprite.animation(forKey: "life") == nil) else {
             return
@@ -384,6 +482,8 @@ public final class PingoChatPet: UIView {
             self.sprite.removeAllAnimations()
         case .still:
             self.sprite.add(self.resting(), forKey: "life")
+        case .asleep:
+            self.showSleep()
         case .moving:
             let now = CACurrentMediaTime(), began = self.began ?? now
             self.began = began

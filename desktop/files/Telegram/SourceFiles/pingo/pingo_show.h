@@ -19,6 +19,7 @@ void ShowSettings(not_null<Window::SessionController*> controller);
 // Lets Pingo walk along the lower edge of the messages, which is the upper edge of the field, and the snow fall behind
 // them.
 void AddChatPet(not_null<QWidget*> scroll);
+void ChatInputChanged(QWidget *field);
 // Keeps him above the messages and below everything that is raised after this call.
 void RaiseChatPet(not_null<QWidget*> chat);
 // Draws the snow over the wallpaper; the messages come on top of it.
