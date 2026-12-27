@@ -3,157 +3,149 @@
 <head>
 <meta charset="utf-8">
 <title>PingoGram</title>
-<meta name="claude:search" content="Сайт PingoGram, неофициального клиента Telegram для iPhone. Показывает, что умеет приложение, даёт послушать голоса и ведёт к установке с пошаговой инструкцией. Зимний горный пейзаж, красная кнопка и пиксельный пингвин в шапке.">
-<meta name="description" content="Неофициальный клиент Telegram для iPhone: удалённые сообщения остаются в чате, голос меняется в звонках, по строке ввода катается пингвин.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b4f7c">
+<meta name="description" content="Telegram для iPhone, где удалённые сообщения остаются в чате, голос меняется прямо в звонке, а над строкой сообщения живёт пингвин.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#35506f">
+<meta property="og:title" content="PingoGram">
+<meta property="og:description" content="Удалили сообщение? Оно осталось под снегом.">
 <link rel="icon" href="img/penguin.png">
 <link rel="preload" href="font/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="phone/front.webp" as="image">
 <link rel="stylesheet" href="style.css">
+<script>if(!matchMedia('(prefers-reduced-motion:reduce)').matches)document.documentElement.classList.add('moves')</script>
 </head>
 <body>
 <a class="skip" href="#install">Сразу к установке</a>
 
-<header class="hero">
-  <nav aria-label="Разделы">
-    <a class="name" href="#top"><i class="pingo still" aria-hidden="true"></i>PingoGram</a>
-    <div class="links"><a href="#voices">Голоса</a><a href="#look">Вид</a><a href="#install">Установка</a><a href="#questions">Вопросы</a></div>
-  </nav>
-  <div class="wrap hero-in" id="top">
-    <div class="offer">
-      <h1>Удалили сообщение? Оно&nbsp;осталось под&nbsp;снегом.</h1>
-      <p>PingoGram — неофициальный Telegram для iPhone. Удалённое остаётся в чате, голос меняется прямо в звонке, а по строке ввода катается пингвин.</p>
-      <button class="go" data-install>Установить на iPhone</button>
-    </div>
-    <div class="phone chat" role="group" aria-label="Пример чата в PingoGram">
-      <div class="bar"><b>Лена</b><span>в сети</span></div>
-      <div class="talk">
-        <p class="msg in">Ты завтра придёшь?</p>
-        <p class="msg out">Приду. А что за сюрприз?</p>
-        <p class="msg in gone" id="gone"><img src="img/cap.png" alt="" class="cap"><span>Мы купили тебе билеты на концерт</span><small aria-live="polite"></small></p>
-        <p class="msg in">Ой. Ничего, увидишь завтра</p>
-      </div>
-      <div class="field"><i class="pingo skate" aria-hidden="true"></i><span>Сообщение</span></div>
-      <button class="try" id="erase">Удалить сообщение Лены</button>
-    </div>
-  </div>
+<header>
+  <a class="name" href="#top"><i class="pingo" aria-hidden="true"></i>PingoGram</a>
+  <nav aria-label="Разделы"><a href="#voices">Голоса</a><a href="#pingo">Пинго</a><a href="#questions">Вопросы</a></nav>
+  <button class="go small" data-install>Установить</button>
 </header>
 
-<main>
-<section class="keep wrap">
-  <h2>Что было в чате, то и остаётся</h2>
-  <dl>
-    <div><dt>Удалённые сообщения</dt><dd>Остаются на своём месте, со снежной шапкой сверху. Фото и видео из них тоже.</dd></div>
-    <div><dt>Одноразовые фото и голосовые</dt><dd>Посмотрели один раз, а файл всё равно у вас.</dd></div>
-    <div><dt>Истории</dt><dd>Можно сохранять и снимать экран. Истории для близких друзей работают как обычно.</dd></div>
-    <div><dt>Закрытые чаты и каналы</dt><dd>Текст копируется, снимок экрана делается.</dd></div>
-  </dl>
-</section>
+<main id="top">
+<section class="story" aria-label="Что умеет PingoGram">
+  <div class="stage">
+    <div class="sky" aria-hidden="true"><img class="day" src="img/winter.webp" alt="" width="786" height="1704"><img class="dark" src="img/night.webp" alt="" width="786" height="1704"></div>
+    <canvas class="flakes" aria-hidden="true"></canvas>
+    <div class="hold" aria-hidden="true"><div class="iphone" id="hero-phone"></div></div>
 
-<section class="voices" id="voices">
-  <div class="wrap">
-    <div class="head"><h2>Шестнадцать голосов. Нажмите и&nbsp;послушайте</h2>
-    <p>Работают в звонках, голосовых чатах, голосовых сообщениях и кружках. Голос меняется на самом телефоне и никуда не отправляется.</p></div>
-    <div class="groups" id="groups"></div>
-    <p class="note">Это записи-примеры: одна фраза, сказанная разными голосами. Живым голосам нужна iOS 16. На старых iPhone меняется только высота голоса.</p>
+    <article class="step" data-screen="settings">
+      <h1>Удалили сообщение? Оно&nbsp;осталось под&nbsp;снегом.</h1>
+      <p>PingoGram — это Telegram для iPhone, где удалённое не пропадает, голос меняется прямо в звонке, а в чате живёт пингвин.</p>
+      <button class="go" data-install>Установить на iPhone</button>
+    </article>
+    <article class="step" data-screen="settings">
+      <h2>Даже если вы его не&nbsp;видели</h2>
+      <p class="msg" id="gone"><img src="img/cap.webp" alt="" class="cap" width="258" height="36">Мы купили тебе билеты на&nbsp;концерт<small>удалено, но видно вам</small></p>
+      <p>Написали и сразу удалили? Сообщение всё равно ждёт в чате. Сверните PingoGram, но не закрывайте совсем: тогда он успеет его сохранить.</p>
+    </article>
+    <article class="step other night" data-screen="settings-night">
+      <h2>Прочитали, а&nbsp;никто не&nbsp;узнал</h2>
+      <p>Режим призрака прячет, что вы в сети, читаете и печатаете. А личные чаты открываются только по Face ID.</p>
+    </article>
+    <article class="step" data-screen="skin">
+      <h2>В чате может ходить кто&nbsp;угодно</h2>
+      <p>Выберите фото, и приложение вырежет с него фигуру. Она будет гулять над строкой сообщения вместо пингвина. Фото остаётся на вашем iPhone.</p>
+    </article>
+    <article class="step other" data-screen="verified">
+      <h2>Корона рядом с&nbsp;именем</h2>
+      <p>Или звезда, пингвин, галочка. И любой уровень профиля, хоть пятидесятый. Всё это видите только вы.</p>
+    </article>
+
+    <div class="ground" aria-hidden="true"><svg class="ridge" preserveAspectRatio="none"></svg><i class="pingo walker"></i></div>
   </div>
 </section>
 
-<section class="pet">
-  <div class="wrap">
-    <h2>Это Пинго. Он живёт над&nbsp;строкой ввода</h2>
-    <p>Катается на коньках, подпрыгивает и моргает. Сообщения не закрывает, а если надоест, выключается одним переключателем.</p>
-  </div>
-  <button class="rink" id="rink" aria-label="Попросить Пинго подпрыгнуть"><i class="pingo big" aria-hidden="true"></i></button>
-</section>
-
-<section class="look" id="look">
-  <div class="wrap two">
-    <div>
-      <h2>Настройки с&nbsp;видом на&nbsp;горы</h2>
-      <p>Днём светло, вечером темно, и всегда идёт снег. Значок приложения выбираете сами.</p>
-      <div class="icons" id="icons" role="radiogroup" aria-label="Значок приложения"></div>
-      <div class="home"><img id="icon" src="img/penguin.png" alt="Значок с пингвином" width="120" height="120"><span>PingoGram</span></div>
-    </div>
-    <img class="shot" src="img/settings.jpg" alt="Экран настроек PingoGram: снег в чате, Пинго в чате, смена голоса" width="600" height="1298" loading="lazy">
-  </div>
-</section>
-
-<section class="me">
-  <div class="wrap">
-    <h2>Профиль, каким вы хотите его видеть</h2>
-    <div class="pair">
-      <figure><img src="img/verified.jpg" alt="Экран выбора верификации: Major, Hold, PingoGram, галочка" width="600" height="1298" loading="lazy"><figcaption><b>Верификация</b>Корона, звезда, пингвин или галочка рядом с именем.</figcaption></figure>
-      <figure><img src="img/level.jpg" alt="Экран уровня профиля, выбран уровень 50" width="600" height="1298" loading="lazy"><figcaption><b>Уровень</b>Ставите любой, хоть пятидесятый.</figcaption></figure>
-    </div>
-    <p class="note">Значок и уровень видите только вы. У других в Telegram ничего не меняется.</p>
-  </div>
-</section>
-
-<section class="more wrap">
-  <h2>И ещё по&nbsp;мелочи</h2>
+<section class="keep">
+  <h2>Что ещё остаётся у&nbsp;вас</h2>
   <ul>
-    <li><b>Чаты под Face ID.</b> Закрываются снова, как только вы свернули приложение.</li>
-    <li><b>Фильтр по словам.</b> Сообщения с ними не показываются.</li>
-    <li><b>Быстрые ответы.</b> Готовые фразы под рукой.</li>
-    <li><b>Сессии.</b> Копии и перенос на другой телефон.</li>
-    <li><b>Меньше вкладок.</b> Лишние можно убрать.</li>
-    <li><b>Чистка кэша.</b> Не трогает фото и видео из удалённых сообщений.</li>
+    <li><b>Одноразовые фото и голосовые.</b> Посмотрели один раз, а файл не пропал.</li>
+    <li><b>Истории.</b> Сохраняйте и снимайте экран. Только истории для близких друзей работают как обычно.</li>
+    <li><b>Закрытые каналы.</b> Текст копируется, снимок экрана делается.</li>
+    <li><b>Ваши удалённые.</b> Тоже в чате, с пометкой. Удалите ещё раз, и сообщение исчезнет совсем.</li>
   </ul>
 </section>
 
+<section class="voices" id="voices">
+  <div class="talk">
+    <h2>Скажите это другим голосом</h2>
+    <p>16 голосов для звонков, голосовых чатов, голосовых и кружков. Голос меняется на самом телефоне и никуда не отправляется.</p>
+    <div class="player">
+      <button class="play" id="play" aria-label="Слушать: Алина"><svg viewBox="0 0 38 38" aria-hidden="true"><path class="a" d="M14 10.500v17a1 1 0 0 0 1.500.900l13.500-8.500a1 1 0 0 0 0-1.700L15.500 9.600a1 1 0 0 0-1.500.900z"/><path class="b" d="M12 11h5v16h-5zM21 11h5v16h-5z"/></svg></button>
+      <div class="wave" aria-hidden="true"><div id="wave"></div><div class="done"><div id="wave-done"></div></div></div>
+      <p id="who" aria-live="polite"><b>Алина</b> мягкий</p>
+    </div>
+    <div class="groups" id="groups"></div>
+    <p class="note">Записи-примеры: одна фраза разными голосами. Живым голосам нужна iOS 16. На старых iPhone меняется только высота.</p>
+  </div>
+  <div class="iphone turns" data-screen="voices" data-from="-150" data-to="-14" data-alt="Экран выбора голоса в PingoGram"></div>
+</section>
+
+<section class="play-snow" id="pingo">
+  <div class="ice" id="ice">
+    <div class="words"><h2>Это Пинго. Нажмите, и&nbsp;он кинет снежок</h2>
+    <p>Он ходит над строкой сообщения, лепит снежки, моргает и не закрывает текст. Надоест — выключается одним переключателем.</p></div>
+    <button class="throw" id="throw">Кинуть снежок</button>
+    <div class="ground" aria-hidden="true"><svg class="ridge" preserveAspectRatio="none"></svg><i class="pingo big"></i></div>
+  </div>
+</section>
+
+<section class="extras">
+  <div class="home">
+    <img id="icon" src="img/penguin.webp" alt="Иконка с пингвином" width="176" height="176">
+    <span>PingoGram</span>
+    <div class="icons" id="icons" role="radiogroup" aria-label="Иконка приложения"></div>
+  </div>
+  <div>
+    <h2>Шесть иконок и&nbsp;ещё пара мелочей</h2>
+    <dl>
+      <div><dt>Дата и ID</dt><dd>В каждом профиле видно ID и примерно когда создан аккаунт.</dd></div>
+      <div><dt>Фильтр по словам</dt><dd>Сообщения с ними не показываются.</dd></div>
+      <div><dt>Быстрые ответы</dt><dd>Готовые фразы под рукой.</dd></div>
+      <div><dt>Меньше вкладок</dt><dd>Лишние внизу экрана можно убрать.</dd></div>
+    </dl>
+  </div>
+</section>
+
 <section class="install" id="install">
-  <div class="wrap two">
-    <div>
-      <h2>Установка</h2>
-      <p>Откройте эту страницу на iPhone в Safari.</p>
-      <button class="go" data-install>Установить на iPhone</button>
-      <p class="note" id="where"></p>
-    </div>
+  <div>
+    <h2>Как поставить</h2>
     <ol>
-      <li><b>Нажмите «Установить»</b>и выберите приложение, через которое ставите: ESign, Scarlet, AltStore, SideStore или TrollStore. Если его нет в списке, скачайте файл и откройте его там сами.</li>
-      <li><b>Разрешите приложению открываться</b>Настройки → Основные → VPN и управление устройством. Выберите профиль и нажмите «Доверять». Иногда iPhone просит перезагрузку, это нормально.</li>
-      <li><b>Просит режим разработчика?</b>Настройки → Конфиденциальность и безопасность → Режим разработчика. Включите и перезагрузите iPhone.</li>
-      <li><b>Откройте PingoGram</b>и войдите по номеру, как в обычный Telegram.</li>
+      <li><b>Нажмите «Установить»</b> и выберите приложение, через которое ставите: ESign, Scarlet, AltStore, SideStore или TrollStore.</li>
+      <li><b>Разрешите ему открываться.</b> Настройки → Основные → VPN и управление устройством → «Доверять».</li>
+      <li><b>Просит режим разработчика?</b> Настройки → Конфиденциальность и безопасность → Режим разработчика. iPhone перезагрузится.</li>
+      <li><b>Войдите по номеру,</b> как в обычный Telegram.</li>
     </ol>
+    <button class="go" data-install>Установить на iPhone</button>
+    <p class="note" id="where"></p>
   </div>
+  <figure>
+    <div class="iphone turns" data-screen="update" data-from="150" data-to="16" data-alt="Окно «У меня новое обновление» со списком того, что добавилось"></div>
+    <figcaption>Про новую версию скажет сам Пинго. Ставьте её поверх старой: чаты и настройки останутся.</figcaption>
+  </figure>
 </section>
 
-<section class="update">
-  <div class="wrap two">
-    <div>
-      <h2>Про обновление скажет сам Пинго</h2>
-      <p>Выйдет новая версия, и он покажет, что добавили и что исправили. Нажали «Позже»? Он напомнит в чате: коснитесь его, и окно откроется снова. Ставьте поверх старой, тогда чаты и настройки останутся.</p>
-    </div>
-    <div class="phone news" role="img" aria-label="Экран обновления: Пинго говорит «У меня новое обновление» и перечисляет, что добавлено">
-      <div class="say"><b>У меня новое обновление!</b><p>Вот что добавили:</p>
-      <ul><li>16 голосов для звонков и голосовых</li><li>Верификация и уровень профиля</li><li>Я теперь катаюсь в чате</li></ul></div>
-      <i class="pingo big hop"></i>
-      <span class="fake">Обновить</span><span class="later">Позже</span>
-    </div>
-  </div>
-</section>
-
-<section class="ask wrap" id="questions">
+<section class="ask" id="questions">
   <h2>Вопросы</h2>
   <div>
-  <details open><summary>Это официальный Telegram?</summary><p>Нет. PingoGram сделан на открытом коде Telegram для iOS, но к компании Telegram отношения не имеет. Чаты, контакты и аккаунт у вас те же самые.</p></details>
-  <details><summary>Обычный Telegram придётся удалить?</summary><p>Нет, приложения стоят рядом.</p></details>
+  <details><summary>Обычный Telegram придётся удалить?</summary><p>Нет, приложения стоят рядом. Аккаунт, чаты и контакты те же самые.</p></details>
   <details><summary>Уведомления приходят?</summary><p>Пока приложение открыто, да. Когда закрыто, скорее всего, нет: так работает установка не из App Store.</p></details>
-  <details><summary>Чего нет по сравнению с App Store?</summary><p>Виджетов, Siri, iCloud и кнопки «Поделиться» из других приложений.</p></details>
-  <details><summary>Приложение перестало открываться. Что делать?</summary><p>Закончилась подпись. Установите PingoGram с этой страницы ещё раз поверх старого, не удаляя его.</p></details>
-  <details><summary>Где посмотреть код?</summary><p>Он открыт: <a href="https://github.com/rachimanna/PingoGram">github.com/rachimanna/PingoGram</a>.</p></details>
+  <details><summary>Когда удалённое сообщение не сохранится?</summary><p>Если PingoGram смахнули из списка открытых приложений, телефон был без интернета или выключен. Тогда сообщение до него просто не дошло.</p></details>
+  <details><summary>Приложение перестало открываться. Что делать?</summary><p>Закончилась подпись. Установите PingoGram ещё раз поверх старого, не удаляя его.</p></details>
+  <details><summary>Чего в нём нет?</summary><p>Виджетов, Siri, iCloud и кнопки «Поделиться» из других приложений.</p></details>
+  <details><summary>Кто его делает?</summary><p>PingoGram собран на открытом коде Telegram для iOS. Команда Telegram его не выпускает.</p></details>
   </div>
 </section>
 </main>
 
-<footer><div class="wrap"><p>PingoGram — неофициальный клиент. Telegram — товарный знак его владельца.</p><a href="#top">Наверх</a></div></footer>
+<footer><a href="#top">Наверх</a></footer>
 
 <dialog id="ways" aria-labelledby="ways-title">
   <h2 id="ways-title">Через что ставите?</h2>
   <p id="ways-note">Выберите приложение, которое уже есть на вашем iPhone.</p>
   <div id="ways-list"></div>
-  <button class="copy" id="copy">Скопировать ссылку для бота</button>
+  <button class="copy" id="copy">Скопировать ссылку на файл</button>
   <form method="dialog"><button class="close">Закрыть</button></form>
 </dialog>
 <script src="site.js"></script>
