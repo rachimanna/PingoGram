@@ -72,7 +72,7 @@ public final class PingoChatPet: UIView {
     private var walk: CGFloat = -1
     /// When he set out. A new width or a page that comes back finds him where he would be anyway.
     private var began: CFTimeInterval?
-    private enum Life { case none, still, moving, paused }
+    private enum Life { case none, still, moving }
     private var life = Life.none
     private var heat = PingoHeat.cool
     /// What he says about an update, now and then.
@@ -112,7 +112,7 @@ public final class PingoChatPet: UIView {
             self.layer.addSublayer(layer)
         }
         let center = NotificationCenter.default
-        for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, PingoHeat.changed, UIAccessibility.reduceMotionStatusDidChangeNotification] {
+        for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, PingoHeat.changed] {
             center.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
     }
@@ -352,7 +352,8 @@ public final class PingoChatPet: UIView {
         withoutAnimation { self.snow.isHidden = !self.showsSnow }
         self.isHidden = self.isBusy || (self.walk <= 0 && !self.staysInPlace) || !(self.isAlwaysThere || PingoChatPet.isWanted)
         self.followSkin()
-        // Follow the system preference without changing the saved choice.
+        // The system draws him by itself, so neither saving power nor a warm phone is a reason to stop: he only gets fewer
+        // frames. "Reduce Motion" is about screens that fly and zoom; he is small, and the user asked for him.
         let life: Life
         if self.isHidden || self.window == nil {
             life = .none
@@ -368,9 +369,9 @@ public final class PingoChatPet: UIView {
                     self.say("Обнови меня")
                 }
             }
-            life = UIAccessibility.isReduceMotionEnabled ? .paused : (self.note != nil ? .still : .moving)
+            life = self.note != nil ? .still : .moving
         }
-        guard life != self.life || (life != .none && life != .paused && self.sprite.animation(forKey: "life") == nil) else {
+        guard life != self.life || (life != .none && self.sprite.animation(forKey: "life") == nil) else {
             return
         }
         self.life = life
@@ -380,8 +381,6 @@ public final class PingoChatPet: UIView {
         switch life {
         case .none:
             self.hush()
-            self.sprite.removeAllAnimations()
-        case .paused:
             self.sprite.removeAllAnimations()
         case .still:
             self.sprite.add(self.resting(), forKey: "life")

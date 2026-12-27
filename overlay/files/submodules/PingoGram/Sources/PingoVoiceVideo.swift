@@ -107,6 +107,10 @@ public enum PingoVoiceVideo {
         }
         var result: [Int16] = [], piece: [Int16] = []
         while let buffer = output.copyNextSampleBuffer() {
+            // Between the pieces there can be marks without any sound.
+            guard CMSampleBufferGetNumSamples(buffer) > 0 else {
+                continue
+            }
             guard let block = CMSampleBufferGetDataBuffer(buffer) else {
                 return nil
             }
