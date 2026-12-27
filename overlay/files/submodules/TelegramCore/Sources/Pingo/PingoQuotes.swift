@@ -23,20 +23,37 @@ func pingoQuoteDeleted(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId, acc
         }
         quoted.insert(subject.messageId)
         let answers = messages.indices.filter { deleted(messages[$0].1)?.messageId == subject.messageId }
-        let place = pingoReplyPlace(source, peerId: peerId, account: account, transaction: transaction)
-        for answer in answers {
-            result[answer].1 = messages[answer].1.pingoWithoutReply(place: place)
-        }
+        // Keep the original reply unless its replacement can actually be sent.
+        // In particular, stickers and video notes have no caption.
         // An album shows its caption only when a single picture has one.
         let able = answers.filter { messages[$0].1.pingoCanCarryQuote }
         guard let first = able.first else {
             continue
         }
-        let album = messages[first].1.groupingKey
-        let carrier = album == nil ? first : able.first(where: { messages[$0].1.groupingKey == album && messages[$0].1.pingoHasText }) ?? first
         let isPremium = transaction.getPeer(account.peerId)?.isPremium == true
         let captionLimit = UserLimitsConfiguration(appConfiguration: currentAppConfiguration(transaction: transaction), isPremium: isPremium).maxCaptionLength
-        result[carrier].1 = result[carrier].1.pingoWithQuote(of: source, chosen: subject.quote, showsAuthor: peerId.namespace != Namespaces.Peer.CloudUser || source.id.peerId != peerId, captionLimit: Int(captionLimit))
+        let place = pingoReplyPlace(source, peerId: peerId, account: account, transaction: transaction)
+        let showsAuthor = peerId.namespace != Namespaces.Peer.CloudUser || source.id.peerId != peerId
+        let candidates: [Int]
+        if let album = messages[first].1.groupingKey {
+            let group = able.filter { messages[$0].1.groupingKey == album }
+            candidates = [group.first(where: { messages[$0].1.pingoHasText }) ?? first]
+        } else {
+            // A long reply can be split into several messages. Try the next
+            // part if the first is full, without shortening the user's text.
+            candidates = able.filter { messages[$0].1.groupingKey == nil }
+        }
+        for carrier in candidates {
+            let original = messages[carrier].1.pingoWithoutReply(place: place)
+            guard let replacement = original.pingoWithQuote(of: source, chosen: subject.quote, showsAuthor: showsAuthor, captionLimit: Int(captionLimit)) else {
+                continue
+            }
+            for answer in answers {
+                result[answer].1 = messages[answer].1.pingoWithoutReply(place: place)
+            }
+            result[carrier].1 = replacement
+            break
+        }
     }
     return result
 }
@@ -100,14 +117,15 @@ private extension EnqueueMessage {
         return .message(text: text, attributes: attributes, inlineStickers: inlineStickers, mediaReference: media, threadId: threadId ?? place.threadId, replyToMessageId: root, replyToStoryId: storyId, localGroupingKey: groupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUp)
     }
 
-    func pingoWithQuote(of source: Message, chosen: EngineMessageReplyQuote?, showsAuthor: Bool, captionLimit: Int) -> EnqueueMessage {
+    func pingoWithQuote(of source: Message, chosen: EngineMessageReplyQuote?, showsAuthor: Bool, captionLimit: Int) -> EnqueueMessage? {
         guard case let .message(text, attributes, inlineStickers, media, threadId, replyTo, storyId, groupingKey, correlationId, bubbleUp) = self else {
-            return self
+            return nil
         }
         let hasCaption = media != nil && !(media?.media is TelegramMediaWebpage)
         let length = (text as NSString).length
-        guard let quote = PingoQuote(of: source, chosen: chosen, showsAuthor: showsAuthor, room: (hasCaption ? captionLimit : 4096) - length - 1) else {
-            return self
+        let room = (hasCaption ? captionLimit : 4096) - length - (length == 0 ? 0 : 1)
+        guard let quote = PingoQuote(of: source, chosen: chosen, showsAuthor: showsAuthor, room: room) else {
+            return nil
         }
         func message(_ text: String, _ attributes: [MessageAttribute]) -> EnqueueMessage {
             return .message(text: text, attributes: attributes, inlineStickers: inlineStickers, mediaReference: media, threadId: threadId, replyToMessageId: replyTo, replyToStoryId: storyId, localGroupingKey: groupingKey, correlationId: correlationId, bubbleUpEmojiOrStickersets: bubbleUp)
@@ -147,16 +165,19 @@ private struct PingoQuote {
             style = []
         }
         let author = showsAuthor ? source.author?.debugDisplayTitle ?? "" : ""
-        let head = author.isEmpty ? "" : author + "\n"
+        let prefix = author.isEmpty ? "" : author + "\n"
+        let head = (prefix as NSString).length + min(8, (said as NSString).length) <= min(1024, room) ? prefix : ""
         let start = (head as NSString).length
         let most = min(1024, room) - start
-        guard most > 1 else {
+        guard most > 0 else {
             return nil
         }
         let whole = said as NSString
         if whole.length > most {
             // Never through the middle of an emoji.
-            said = whole.substring(to: whole.rangeOfComposedCharacterSequence(at: most - 1).location) + "…"
+            let boundary = whole.rangeOfComposedCharacterSequence(at: most - 1).location
+            guard boundary > 0 else { return nil }
+            said = whole.substring(to: boundary) + "…"
         }
         let length = (said as NSString).length
         // The emoji itself stays in the text: its picture is only for those who pay for Premium.
@@ -172,7 +193,7 @@ private struct PingoQuote {
         entities.insert(MessageTextEntity(range: 0 ..< start + length, type: .BlockQuote(isCollapsed: length > 400)), at: 0)
         self.text = head + said
         self.entities = entities
-        self.block = .blockQuote(blocks: (author.isEmpty ? [] : [.paragraph(.bold(.plain(author)))]) + [.paragraph(.plain(said))], caption: .empty, collapsed: nil)
+        self.block = .blockQuote(blocks: (head.isEmpty ? [] : [.paragraph(.bold(.plain(author)))]) + [.paragraph(.plain(said))], caption: .empty, collapsed: nil)
     }
 }
 
