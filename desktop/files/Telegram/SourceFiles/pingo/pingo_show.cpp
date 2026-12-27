@@ -2,21 +2,35 @@
 #include "pingo/pingo_show.h"
 
 #include "core/application.h"
+#include "core/file_utilities.h"
+#include "data/data_changes.h"
+#include "data/data_session.h"
+#include "data/data_user.h"
+#include "main/main_session.h"
 #include "media/audio/media_audio_track.h"
 #include "pingo/pingo.h"
+#include "pingo/pingo_card.h"
+#include "pingo/pingo_lock.h"
 #include "pingo/pingo_page.h"
 #include "pingo/pingo_pet.h"
+#include "pingo/pingo_skin.h"
+#include "pingo/pingo_snow.h"
+#include "settings.h"
 #include "ui/effects/animation_value.h"
 #include "ui/layers/layer_widget.h"
+#include "ui/abstract_button.h"
 #include "ui/power_saving.h"
 #include "ui/style/style_core_font.h"
 #include "ui/style/style_core_scale.h"
+#include "ui/toast/toast.h"
 #include "window/themes/window_theme.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "styles/style_basic.h"
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QTimer>
+#include <QtGui/QClipboard>
 #include <QtWidgets/QApplication>
 
 namespace PingoGram {
@@ -51,6 +65,12 @@ constexpr auto kVoices = std::array{
 	VoiceName{ "Пришелец", "плавает" },
 	VoiceName{ "Рация", "с помехами" },
 	VoiceName{ "Аниме", "звонкая девочка" },
+};
+constexpr auto kSeals = std::array{
+	Seal::Major,
+	Seal::Hold,
+	Seal::Pingo,
+	Seal::Check,
 };
 constexpr auto kLevels = std::array{ 0, 1, 5, 10, 20, 30, 40, 50 };
 
@@ -118,7 +138,86 @@ private:
 
 };
 
-[[nodiscard]] std::vector<PageSection> Sections() {
+// The user's own picture in Pingo's place.
+[[nodiscard]] QString SkinPath() {
+	return cWorkingDir() + u"tdata/pingo-skin.png"_q;
+}
+
+[[nodiscard]] rpl::event_stream<> &SkinChanges() {
+	static auto result = rpl::event_stream<>();
+	return result;
+}
+
+[[nodiscard]] bool HasSkin() {
+	static auto known = std::optional<bool>();
+	static const auto watching = [] {
+		static auto lifetime = rpl::lifetime();
+		SkinChanges().events() | rpl::on_next([] {
+			known = std::nullopt;
+		}, lifetime);
+		return true;
+	}();
+	Q_UNUSED(watching);
+	if (!known) {
+		known = QFile::exists(SkinPath());
+	}
+	return *known;
+}
+
+// The poses are drawn once, away from the main thread; after that he costs what the penguin does.
+void WearSkin() {
+	if (!HasSkin()) {
+		Pet::Wear({});
+		return;
+	}
+	const auto dot = kPetScale
+		* style::Scale() / 100.
+		* style::DevicePixelRatio()
+		* 1.5;
+	crl::async([=, path = SkinPath()] {
+		auto poses = SkinPoses(QImage(path), dot);
+		crl::on_main([poses = std::move(poses)] {
+			Pet::Wear(QPixmap::fromImage(poses));
+			SkinChanges().fire({});
+		});
+	});
+}
+
+void ChooseSkin(not_null<Window::SessionController*> controller) {
+	const auto weak = base::make_weak(controller);
+	const auto tell = [=](const QString &text) {
+		if (const auto strong = weak.get()) {
+			strong->showToast(text);
+		}
+	};
+	FileDialog::GetOpenPath(
+		QPointer<QWidget>(controller->widget().get()),
+		u"Картинка вместо Пинго"_q,
+		FileDialog::ImagesOrAllFilter(),
+		[=](FileDialog::OpenResult &&result) {
+			if (result.paths.isEmpty()) {
+				return;
+			}
+			const auto from = result.paths.front();
+			crl::async([=, to = SkinPath()] {
+				const auto figure = SkinFigure(from);
+				const auto saved = !figure.isNull() && figure.save(to, "PNG");
+				crl::on_main([=, bad = figure.isNull()] {
+					if (saved) {
+						SkinChanges().fire({});
+						WearSkin();
+					} else {
+						tell(bad
+							? u"Это не картинка или файл повреждён. Выберите другой."_q
+							: u"Картинка не сохранилась. Проверьте, есть ли место на диске."_q);
+					}
+				});
+			});
+		});
+}
+
+[[nodiscard]] std::vector<PageSection> Sections(
+		not_null<Window::SessionController*> controller) {
 	auto result = std::vector<PageSection>();
 	result.push_back({
 		.title = u"Сообщения"_q,
@@ -187,6 +286,12 @@ private:
 				Switch::GhostStories,
 				u"Истории без следа"_q,
 				u"Автор не увидит вас среди зрителей"_q),
+			{
+				.title = u"Чаты под паролем"_q,
+				.note = u"Нажмите на чат правой кнопкой и выберите «Закрыть паролем»"_q,
+				.get = [] { return On(Switch::Lock); },
+				.set = [=](bool on) { SwitchLock(controller, on); },
+			},
 		},
 	});
 	auto snowballs = Toggle(
@@ -197,7 +302,10 @@ private:
 	result.push_back({
 		.title = u"Оформление"_q,
 		.summary = [] {
-			return On(Switch::ChatPet) ? u"Пинго в чате"_q : u"Без Пинго"_q;
+			const auto pet = On(Switch::ChatPet);
+			return On(Switch::ChatSnow)
+				? (pet ? u"Пинго и снег"_q : u"Снег в чате"_q)
+				: (pet ? u"Пинго в чате"_q : u"Без Пинго"_q);
 		},
 		.photo = "pingo-nature-1.jpg",
 		.focus = { 0.42, 0.8 },
@@ -208,10 +316,61 @@ private:
 				u"Пинго в чате"_q,
 				u"Ходит над строкой сообщения"_q),
 			std::move(snowballs),
+			{
+				.title = u"Скин Пинго"_q,
+				.value = [] { return HasSkin() ? u"Ваш"_q : u"Пингвин"_q; },
+				.list = std::make_shared<PageList>(PageList{
+					.title = u"Скин Пинго"_q,
+					.items = [] {
+						return std::vector<QString>{
+							u"Пингвин"_q,
+							HasSkin()
+								? u"Ваш, выбрать другую картинку"_q
+								: u"Выбрать картинку"_q,
+						};
+					},
+					.note = [](int index) {
+						return index
+							? u"Лучше всего без фона или на ровном фоне"_q
+							: QString();
+					},
+					.chosen = [] { return HasSkin() ? 1 : 0; },
+					.choose = [=](int index) {
+						if (index) {
+							ChooseSkin(controller);
+						} else if (HasSkin()) {
+							QFile::remove(SkinPath());
+							SkinChanges().fire({});
+							WearSkin();
+						}
+					},
+				}),
+			},
+			Toggle(
+				Switch::ChatSnow,
+				u"Снег в чате"_q,
+				u"Мелкий, падает за сообщениями"_q),
 			Toggle(
 				Switch::Verified,
-				u"Галочка в профиле"_q,
-				u"Видна только вам"_q),
+				u"Верификация"_q,
+				u"Знак у вашего имени, виден только вам"_q),
+			{
+				.title = u"Знак"_q,
+				.value = [] { return SealTitle(ShownSeal()); },
+				.list = std::make_shared<PageList>(PageList{
+					.title = u"Знак"_q,
+					.items = [] {
+						return kSeals
+							| ranges::views::transform(SealTitle)
+							| ranges::to_vector;
+					},
+					.chosen = [] {
+						const auto i = ranges::find(kSeals, ShownSeal());
+						return int(i - begin(kSeals));
+					},
+					.choose = [](int index) { SetSeal(kSeals[index]); },
+				}),
+			},
 			{
 				.title = u"Уровень профиля"_q,
 				.value = [] { return LevelTitle(Level()); },
@@ -290,7 +449,7 @@ private:
 			Toggle(
 				Switch::KeepOnce,
 				u"Одноразовые медиа"_q,
-				u"Остаются у вас после просмотра, пока программа открыта"_q),
+				u"Остаются у вас после просмотра"_q),
 			Toggle(
 				Switch::KeepStories,
 				u"Истории без ограничений"_q,
@@ -340,6 +499,10 @@ SettingsLayer::SettingsLayer(
 		// The page may be the one that asks, so it goes later.
 		InvokeQueued(this, [=] { create(); });
 	}, lifetime());
+	rpl::merge(
+		Changes(),
+		SkinChanges().events()
+	) | rpl::on_next([=] { _page->refresh(); }, lifetime());
 }
 
 void SettingsLayer::create() {
@@ -356,7 +519,7 @@ void SettingsLayer::create() {
 	_page = std::make_unique<Page>(
 		this,
 		std::move(look),
-		Sections(),
+		Sections(_controller),
 		crl::guard(this, [=] { leave(); }));
 	_page->setGeometry(rect());
 	_page->open(section, false);
@@ -528,7 +691,270 @@ void ChatPet::paintEvent(QPaintEvent *e) {
 	}
 }
 
+// Snow between the wallpaper and the messages. The chat draws it; this only tells what has to be drawn again and when.
+// On a computer that is too slow for it the snow lies still.
+class ChatSnow final : public QObject {
+public:
+	explicit ChatSnow(not_null<QWidget*> scroll);
+
+	void paint(QPainter &p, const QRect &clip);
+
+protected:
+	bool eventFilter(QObject *object, QEvent *e) override;
+
+private:
+	[[nodiscard]] double time() const;
+	[[nodiscard]] double scale() const;
+	[[nodiscard]] bool goes() const;
+	void refresh();
+	void tick();
+	void drawn(crl::time took);
+
+	const not_null<QWidget*> _scroll;
+	const not_null<QWidget*> _chat;
+	std::unique_ptr<Flakes> _flakes;
+	QTimer _timer;
+	QElapsedTimer _clock;
+	QElapsedTimer _frame;
+	double _fell = 0.; // Before the clock was started.
+	QRegion _seen;
+	int _slow = 0;
+	bool _on = false;
+	bool _measuring = false;
+	rpl::lifetime _lifetime;
+
+};
+
+constexpr auto kSnowName = "pingo_chat_snow";
+constexpr auto kSnowFrame = 42;
+constexpr auto kSnowRarely = 84;
+// A frame may take this long; after so many longer ones in a row the snow goes slower, and then stops.
+constexpr auto kSnowLimit = crl::time(10);
+constexpr auto kSnowPatience = 24;
+
+ChatSnow::ChatSnow(not_null<QWidget*> scroll)
+: QObject(scroll->parentWidget())
+, _scroll(scroll)
+, _chat(scroll->parentWidget()) {
+	setObjectName(QString::fromLatin1(kSnowName));
+	_scroll->installEventFilter(this);
+	_chat->installEventFilter(this);
+	_timer.setInterval(kSnowFrame);
+	connect(&_timer, &QTimer::timeout, this, [=] { tick(); });
+	Changes() | rpl::on_next([=] { refresh(); }, _lifetime);
+	style::PaletteChanged() | rpl::on_next([=] { refresh(); }, _lifetime);
+	refresh();
+}
+
+double ChatSnow::time() const {
+	// Far from zero, or all would begin at the top.
+	return 1000. + _fell + (_clock.isValid() ? (_clock.elapsed() / 1000.) : 0.);
+}
+
+double ChatSnow::scale() const {
+	return style::Scale() / 100.;
+}
+
+bool ChatSnow::goes() const {
+	return _on
+		&& _scroll->isVisible()
+		&& _chat->window()->isActiveWindow()
+		&& (_slow < 2 * kSnowPatience)
+		&& !anim::Disabled()
+		&& !PowerSaving::On(PowerSaving::kChatEffects);
+}
+
+void ChatSnow::refresh() {
+	const auto on = On(Switch::ChatSnow);
+	if (on != _on) {
+		_slow = 0;
+		_timer.setInterval(kSnowFrame);
+	}
+	_on = on;
+	if (_on) {
+		if (!_flakes) {
+			_flakes = std::make_unique<Flakes>();
+		}
+		_flakes->setDark(Window::Theme::IsNightMode());
+	} else {
+		_flakes = nullptr;
+	}
+	_chat->update(_scroll->geometry());
+	tick();
+}
+
+void ChatSnow::tick() {
+	if (!goes()) {
+		if (_clock.isValid()) {
+			_fell = time() - 1000.;
+			_clock.invalidate();
+		}
+		_timer.stop();
+		return;
+	} else if (!_clock.isValid()) {
+		_clock.start();
+		_timer.start();
+	}
+	const auto now = _flakes->region(_scroll->geometry(), scale(), time());
+	_measuring = true;
+	_chat->update(now.united(base::take(_seen)));
+	_seen = now;
+}
+
+void ChatSnow::drawn(crl::time took) {
+	if (took <= kSnowLimit) {
+		_slow = std::max(_slow - 1, 0);
+	} else if (++_slow == kSnowPatience) {
+		_timer.setInterval(kSnowRarely);
+	}
+}
+
+void ChatSnow::paint(QPainter &p, const QRect &clip) {
+	const auto area = _scroll->geometry();
+	if (!_flakes || !_scroll->isVisible() || !area.intersects(clip)) {
+		return;
+	}
+	p.save();
+	p.setClipRect(area.intersected(clip));
+	_flakes->paint(p, area, scale(), time(), clip);
+	p.restore();
+}
+
+bool ChatSnow::eventFilter(QObject *object, QEvent *e) {
+	const auto type = e->type();
+	if (object == _chat) {
+		if (type == QEvent::Paint && base::take(_measuring)) {
+			// The messages over it are drawn after this, and then what is queued here is called.
+			_frame.start();
+			InvokeQueued(this, [=] { drawn(_frame.elapsed()); });
+		}
+	} else if (type == QEvent::ShowToParent
+		|| type == QEvent::HideToParent
+		|| type == QEvent::Show
+		|| type == QEvent::Hide
+		|| type == QEvent::WindowActivate
+		|| type == QEvent::WindowDeactivate) {
+		InvokeQueued(this, [=] { tick(); });
+	}
+	return QObject::eventFilter(object, e);
+}
+
+// The plate in a profile.
+class AccountPlate final : public Ui::AbstractButton {
+public:
+	AccountPlate(not_null<QWidget*> parent, not_null<UserData*> user);
+
+	QString accessibilityName() override {
+		return _card.spoken();
+	}
+
+protected:
+	int resizeGetHeight(int width) override {
+		return AccountCard::Height(style::Scale() / 100.);
+	}
+	void paintEvent(QPaintEvent *e) override;
+	void mouseMoveEvent(QMouseEvent *e) override;
+	void onStateChanged(State was, StateChangeSource source) override;
+
+private:
+	[[nodiscard]] AccountCard::Look look() const;
+	void refresh();
+
+	const not_null<UserData*> _user;
+	AccountCard _card;
+	bool _over = false;
+
+};
+
+AccountPlate::AccountPlate(
+	not_null<QWidget*> parent,
+	not_null<UserData*> user)
+: AbstractButton(parent)
+, _user(user) {
+	setMouseTracking(true);
+	setPointerCursor(false);
+	setFocusPolicy(Qt::TabFocus);
+	_card.setId(QString::number(peerToUser(user->id).bare));
+	setClickedCallback([=] {
+		if (_over || hasFocus()) {
+			QGuiApplication::clipboard()->setText(
+				QString::number(peerToUser(_user->id).bare));
+			Ui::Toast::Show(window(), u"ID скопирован"_q);
+		}
+	});
+	user->barSettingsValue() | rpl::on_next([=] {
+		refresh();
+	}, lifetime());
+}
+
+void AccountPlate::refresh() {
+	// Telegram itself names the month for people who write first.
+	const auto month = _user->registrationMonth();
+	const auto year = _user->registrationYear();
+	const auto about = AccountMade(peerToUser(_user->id).bare);
+	const auto exact = (month && year);
+	_card.setMade({
+		.year = exact ? year : about.year,
+		.month = exact ? month : about.month,
+		.exact = exact,
+	}, QDate::currentDate());
+	update();
+}
+
+AccountCard::Look AccountPlate::look() const {
+	return {
+		.regular = static_cast<const QFont&>(st::normalFont),
+		.semibold = static_cast<const QFont&>(st::semiboldFont),
+		.scale = style::Scale() / 100.,
+		.plate = st::windowBgOver->c,
+		.text = st::windowBoldFg->c,
+		.secondary = st::windowSubTextFg->c,
+		.accent = st::windowActiveTextFg->c,
+		.over = st::windowBgRipple->c,
+	};
+}
+
+void AccountPlate::paintEvent(QPaintEvent *e) {
+	auto p = QPainter(this);
+	_card.paint(p, look(), width(), _over, hasFocus());
+}
+
+void AccountPlate::mouseMoveEvent(QMouseEvent *e) {
+	const auto over = _card.button(look(), width()).contains(e->pos());
+	if (_over != over) {
+		_over = over;
+		setPointerCursor(over);
+		update();
+	}
+	AbstractButton::mouseMoveEvent(e);
+}
+
+void AccountPlate::onStateChanged(State was, StateChangeSource source) {
+	if (!isOver()) {
+		_over = false;
+	}
+	update();
+}
+
+[[nodiscard]] ChatSnow *SnowOf(not_null<QWidget*> chat) {
+	return static_cast<ChatSnow*>(chat->findChild<QObject*>(
+		QString::fromLatin1(kSnowName),
+		Qt::FindDirectChildrenOnly));
+}
+
 } // namespace
+
+object_ptr<Ui::RpWidget> MakeAccountCard(
+		not_null<QWidget*> parent,
+		not_null<UserData*> user) {
+	return object_ptr<AccountPlate>(parent, user);
+}
+
+void PaintChatSnow(QPainter &p, not_null<QWidget*> chat, const QRect &clip) {
+	if (const auto snow = SnowOf(chat)) {
+		snow->paint(p, clip);
+	}
+}
 
 void ShowSettings(not_null<Window::SessionController*> controller) {
 	controller->showSpecialLayer(
@@ -537,6 +963,12 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 }
 
 void AddChatPet(not_null<QWidget*> scroll) {
+	static const auto worn = [] {
+		WearSkin();
+		return true;
+	}();
+	Q_UNUSED(worn);
+	new ChatSnow(scroll);
 	new ChatPet(scroll);
 }
 

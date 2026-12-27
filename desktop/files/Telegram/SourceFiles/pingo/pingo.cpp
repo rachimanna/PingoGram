@@ -14,7 +14,10 @@
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "pingo/pingo_kept.h"
+#include "pingo/pingo_pet.h"
 #include "settings.h"
+#include "ui/style/style_core_scale.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 
@@ -174,7 +177,7 @@ bool KeepDeleted(not_null<HistoryItem*> item) {
 	}
 	const auto place = PlaceOf(item);
 	auto old = PingoKey();
-	[[maybe_unused]] const auto full = pingo_deleted_mark(
+	const auto full = pingo_deleted_mark(
 		core,
 		place.account,
 		place.peer,
@@ -183,6 +186,15 @@ bool KeepDeleted(not_null<HistoryItem*> item) {
 		int32_t(base::unixtime::now()),
 		&old);
 	Save();
+	Keep(item, false);
+	if (full) {
+		// There is no room for the oldest one any more.
+		const auto &owner = item->history()->owner();
+		const auto peer = PeerId(PeerIdHelper(uint64(old.peer)));
+		if (const auto oldest = owner.message(peer, MsgId(old.id))) {
+			Forget(oldest);
+		}
+	}
 	item->history()->owner().requestItemViewRefresh(item);
 	return true;
 }
@@ -194,6 +206,18 @@ TimeId DeletedAt(not_null<const HistoryItem*> item) {
 	}
 	const auto place = PlaceOf(item);
 	return pingo_deleted_time(core, place.account, place.peer, 0, place.id);
+}
+
+void Unmark(not_null<Main::Session*> session, PeerId peer, MsgId id) {
+	const auto core = Handle();
+	if (core && pingo_deleted_forget(
+			core,
+			int64_t(session->userId().bare),
+			int64_t(peer.value),
+			0,
+			int32_t(id.bare))) {
+		Save();
+	}
 }
 
 bool AllowsCopying() {
@@ -336,6 +360,112 @@ void SetLevel(int level) {
 				session->user(),
 				Data::PeerUpdate::Flag::StarsRating);
 		});
+	}
+}
+
+Seal ShownSeal() {
+	const auto core = Handle();
+	const auto result = core ? pingo_seal_get(core) : 0;
+	return (result <= uint32_t(Seal::Hold)) ? Seal(result) : Seal::Major;
+}
+
+void SetSeal(Seal seal) {
+	if (const auto core = Handle()) {
+		pingo_seal_set(core, uint32_t(seal));
+		if (On(Switch::Verified)) {
+			Save();
+			ChangesStream().fire({});
+		} else {
+			Set(Switch::Verified, true);
+		}
+	}
+}
+
+QString SealTitle(Seal seal) {
+	switch (seal) {
+	case Seal::Major: return u"Major"_q;
+	case Seal::Pingo: return u"PingoGram"_q;
+	case Seal::Check: return u"Галочка"_q;
+	case Seal::Hold: return u"Hold"_q;
+	}
+	Unexpected("Seal in SealTitle.");
+}
+
+std::optional<Seal> SealOf(not_null<const PeerData*> peer) {
+	if (!peer->isSelf() || !On(Switch::Verified)) {
+		return std::nullopt;
+	}
+	const auto result = ShownSeal();
+	return (result != Seal::Check) ? std::make_optional(result) : std::nullopt;
+}
+
+void PaintSeal(QPainter &p, Seal seal, const QRect &rect, const QColor &color) {
+	struct Ready {
+		QSize size;
+		QRgb color = 0;
+		QPixmap picture;
+	};
+	static auto All = base::flat_map<Seal, Ready>();
+	const auto size = rect.size() * style::DevicePixelRatio();
+	auto &ready = All[seal];
+	if (ready.size != size || ready.color != color.rgba()) {
+		const auto name = (seal == Seal::Major)
+			? "pingo-seal-crown.png"
+			: (seal == Seal::Hold)
+			? "pingo-seal-hold.png"
+			: "pingo-seal-pingo.png";
+		ready.size = size;
+		ready.color = color.rgba();
+		ready.picture = Picture(name).scaled(
+			size,
+			Qt::KeepAspectRatio,
+			Qt::SmoothTransformation);
+		auto q = QPainter(&ready.picture);
+		q.setCompositionMode(QPainter::CompositionMode_SourceIn);
+		q.fillRect(ready.picture.rect(), color);
+	}
+	p.drawPixmap(rect, ready.picture);
+}
+
+QString SealNote(not_null<const PeerData*> peer) {
+	const auto seal = SealOf(peer);
+	return seal
+		? u"Этот аккаунт верифицирован организацией «%1»."_q.arg(
+			SealTitle(*seal))
+		: QString();
+}
+
+Month AccountMade(uint64 userId) {
+	const auto packed = Handle() ? pingo_account_made(int64_t(userId)) : 0;
+	return { .year = packed / 100, .month = packed % 100 };
+}
+
+bool ChatCloses(PeerId peer) {
+	const auto core = Handle();
+	return core && pingo_lock_contains(core, int64_t(peer.value));
+}
+
+bool ChatClosed(PeerId peer) {
+	const auto core = Handle();
+	return core && pingo_lock_is_locked(core, int64_t(peer.value));
+}
+
+void SetChatCloses(PeerId peer, bool closes) {
+	if (const auto core = Handle()) {
+		pingo_lock_set(core, int64_t(peer.value), closes);
+		Save();
+	}
+}
+
+void OpenChats() {
+	if (const auto core = Handle()) {
+		pingo_lock_unlock(core);
+	}
+}
+
+void CloseChats() {
+	if (const auto core = Handle()) {
+		pingo_lock_relock(core);
 	}
 }
 

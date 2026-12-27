@@ -443,6 +443,19 @@ void Page::reveal(Spot spot) {
 	}
 }
 
+void Page::refresh() {
+	if (_look.calm) {
+		const auto &rows = _sections[_open].rows;
+		for (auto i = 0; i != int(rows.size()); ++i) {
+			if (rows[i].get) {
+				_switches[i] = rows[i].get() ? 1. : 0.;
+			}
+		}
+	}
+	updateTimer();
+	update();
+}
+
 void Page::activate(Spot spot) {
 	switch (spot.type) {
 	case Spot::Type::Close: {

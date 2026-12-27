@@ -11,6 +11,23 @@ namespace PingoGram {
 // A picture of ours that is built into the program.
 [[nodiscard]] QPixmap Picture(const char *name);
 
+// Snow along an edge. Its corners keep their shape however long the edge is.
+class Ledge final {
+public:
+	Ledge();
+	void paint(
+		QPainter &p,
+		double left,
+		double top,
+		double width,
+		double scale);
+
+private:
+	const QPixmap _picture;
+	QPixmap _laid; // At the size it is shown.
+
+};
+
 // Pixel Pingo walking along an edge that lies under snow: he digs, presses snowballs and throws them. The same steps,
 // places and timing as on the phone (PingoChatPet.swift). It only draws; whoever owns him decides when.
 class Pet final {
@@ -27,6 +44,13 @@ public:
 
 	Pet();
 
+	// Another figure in his place, in all his poses, for every Pingo at once. Null brings the penguin back.
+	static void Wear(const QPixmap &poses);
+	static constexpr auto kPoses = 40;
+	static constexpr auto kColumns = 10; // Of the other figure.
+	static constexpr auto kCellWidth = 42.;
+	static constexpr auto kCellHeight = 36.;
+
 	// How far above the edge he reaches when a ball flies highest.
 	[[nodiscard]] static double Height(const Edge &edge);
 
@@ -37,8 +61,8 @@ public:
 	[[nodiscard]] QRectF bounds(const Edge &edge, double time) const;
 
 private:
-	const QPixmap _poses, _ledge, _ball;
-	QPixmap _laid; // The snow at the width it is shown.
+	const QPixmap _poses, _ball;
+	Ledge _ledge;
 
 };
 

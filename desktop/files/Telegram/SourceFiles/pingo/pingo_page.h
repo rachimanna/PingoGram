@@ -76,6 +76,8 @@ public:
 	[[nodiscard]] int section() const {
 		return _open;
 	}
+	// Something changed that the page did not do itself.
+	void refresh();
 	// Leaves the list if one is open. False: there was none.
 	bool back();
 

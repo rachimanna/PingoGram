@@ -1,7 +1,13 @@
 // Shows the settings page with settings that are only kept while it runs. With a folder it takes pictures and leaves.
+#include "pingo/pingo_card.h"
+#include "pingo/pingo_news.h"
 #include "pingo/pingo_page.h"
+#include "pingo/pingo_skin.h"
+#include "pingo/pingo_snow.h"
 
+#include <QtCore/QDate>
 #include <QtCore/QDir>
+#include <QtCore/QElapsedTimer>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QPainter>
 #include <QtTest/QTest>
@@ -60,8 +66,15 @@ int main(int argc, char *argv[]) {
 			toggle("Не прочитано", "Отправитель не узнает, что вы открыли его сообщение"),
 			toggle("Не печатаете", "Не видно, что вы пишете или записываете голос"),
 			toggle("Истории без следа", "Автор не увидит вас среди зрителей"),
+			toggle("Чаты под паролем", "Нажмите на чат правой кнопкой и выберите «Закрыть паролем»"),
 		} },
-		{ "Оформление", [] { return QString("Пинго и снег"); }, "pingo-nature-1.jpg", nullptr, { 0.42, 0.8 }, 60, { toggle("Пинго в чате", "Ходит над строкой сообщения и кидает снежки") } },
+		{ "Оформление", [] { return QString("Пинго и снег"); }, "pingo-nature-1.jpg", nullptr, { 0.42, 0.8 }, 60, {
+			toggle("Пинго в чате", "Ходит над строкой сообщения и кидает снежки"),
+			{ .title = "Скин Пинго", .value = [] { return QString("Пингвин"); }, .list = voices },
+			toggle("Снег в чате", "Мелкий, падает за сообщениями"),
+			toggle("Верификация", "Знак у вашего имени, виден только вам"),
+			{ .title = "Знак", .value = [] { return QString("Major"); }, .list = voices },
+		} },
 		{ "Голос", [] { return QString("Алина"); }, "pingo-nature-2.jpg", nullptr, { 0.34, 0.45 }, 110, {
 			toggle("Смена голоса", "В голосовых сообщениях"),
 			{ .title = "Голос", .value = [] { return QString("Алина"); }, .list = voices },
@@ -101,6 +114,7 @@ int main(int argc, char *argv[]) {
 	shot("save", { 1440, 836 }, true, 4);
 	shot("huge", { 2560, 1400 }, false, 3);
 	shot("mid", { 1000, 680 }, false, 2);
+	shot("look", { 1440, 836 }, true, 2);
 	shot("small", { 400, 640 }, false, 0);
 	shot("small-dark", { 400, 560 }, true, 1);
 	shot("words", { 1440, 836 }, false, 0, 2);
@@ -125,6 +139,110 @@ int main(int argc, char *argv[]) {
 		p.end();
 		chat.save(folder + (throws ? "/chat.png" : "/chat-calm.png"));
 	}
+
+	// The plate in a profile: at the width of the column, and narrow with the mouse over the ID.
+	for (const auto dark : { false, true }) {
+		auto profile = QImage(392 * 2, 300 * 2, QImage::Format_ARGB32_Premultiplied);
+		profile.setDevicePixelRatio(2.);
+		profile.fill(dark ? QColor(0x17, 0x21, 0x2b) : QColor(255, 255, 255));
+		auto p = QPainter(&profile);
+		const auto colors = AccountCard::Look{
+			.regular = look.regular,
+			.semibold = look.semibold,
+			.plate = dark ? QColor(0x20, 0x2b, 0x36) : QColor(0xf1, 0xf1, 0xf1),
+			.text = dark ? QColor(0xf5, 0xf5, 0xf5) : QColor(0, 0, 0),
+			.secondary = dark ? QColor(0x8a, 0x9b, 0xab) : QColor(0x70, 0x70, 0x70),
+			.accent = dark ? QColor(0x6a, 0xb7, 0xf0) : QColor(0x16, 0x8a, 0xcd),
+			.over = dark ? QColor(0x2a, 0x37, 0x45) : QColor(0xe3, 0xe3, 0xe3),
+		};
+		auto card = AccountCard();
+		card.setId("5012345678");
+		card.setMade({ 2022, 3, false }, QDate(2026, 12, 27));
+		card.paint(p, colors, 392., false, false);
+		p.translate(0., 100.);
+		card.setId("987654321");
+		card.setMade({ 2026, 5, true }, QDate(2026, 12, 27));
+		card.paint(p, colors, 320., true, true);
+		p.translate(0., 100.);
+		card.setMade({}, QDate(2026, 12, 27));
+		card.paint(p, colors, 392., false, false);
+		p.end();
+		profile.save(folder + (dark ? "/card-dark.png" : "/card.png"));
+	}
+
+	// Snow over both kinds of wallpaper, and how long a frame takes.
+	for (const auto dark : { false, true }) {
+		auto chat = QImage(1000, 760, QImage::Format_ARGB32_Premultiplied);
+		chat.fill(dark ? QColor(0x0e, 0x16, 0x21) : QColor(0xc6, 0xd8, 0xb4));
+		auto p = QPainter(&chat);
+		auto snow = Flakes();
+		snow.setDark(dark);
+		auto timer = QElapsedTimer();
+		timer.start();
+		for (auto i = 0; i != 100; ++i) {
+			snow.paint(p, QRectF(0, 0, 1000, 760), 1., 1000. + i, QRect());
+		}
+		snow.paint(p, QRectF(0, 0, 1000, 760), 1., 12., chat.rect());
+		qInfo("%d places", snow.region(QRectF(0, 0, 1000, 760), 1., 12.).rectCount());
+		p.end();
+		chat.save(folder + (dark ? "/snow-dark.png" : "/snow.png"));
+	}
+
+	// Pictures from the user in Pingo's place.
+	for (const auto &file : QDir(qEnvironmentVariable("PINGO_SKINS", "-")).entryInfoList(QDir::Files)) {
+		const auto figure = SkinFigure(file.filePath());
+		SkinPoses(figure, 6.).save(folder + "/skin-" + file.completeBaseName() + ".png");
+		Pet::Wear(QPixmap::fromImage(SkinPoses(figure, 4.)));
+		auto chat = QImage(1000, 200, QImage::Format_ARGB32_Premultiplied);
+		chat.fill(QColor(0x9d, 0xb8, 0x8c));
+		auto p = QPainter(&chat);
+		p.scale(2., 2.);
+		p.fillRect(0, 77, 500, 46, Qt::white);
+		auto pet = Pet();
+		pet.paint(p, { .top = 77., .width = 500., .scale = 1.2, .snow = 0.8 }, 0.11 * 74);
+		p.end();
+		chat.save(folder + "/worn-" + file.completeBaseName() + ".png");
+		Pet::Wear({});
+	}
+
+	// The window about an update, over something of the size of the main window.
+	const auto news = NewsText{
+		.added = {
+			{ "Снег в чате", "Мелкие хлопья падают за сообщениями. Включается в «Оформлении»" },
+			{ "Чаты под паролем", "Нажмите на чат правой кнопкой и выберите «Закрыть паролем»" },
+			{ "Карточка в профиле", "Видно, сколько лет человек в Telegram. ID копируется одним нажатием" },
+		},
+		.fixed = {
+			{ "Сообщения", { "Удалённые сообщения не пропадают после перезапуска", "Одноразовые фото остаются и после выхода" } },
+			{ "Пинго", { "Больше не застывает на одном месте", "Стал немного больше" } },
+			{ "Звонки", { "PingoGram не закрывается посреди звонка" } },
+		},
+	};
+	const auto offer = [&](const char *name, QSize window, bool dark, News::Stage stage, double done = 0., const char *words = "") {
+		auto now = look;
+		now.dark = dark;
+		auto behind = QWidget();
+		behind.resize(window);
+		behind.setStyleSheet(dark ? "background: #0b1119" : "background: #7f8a94");
+		auto frame = News(&behind, now, news);
+		frame.resize(frame.wanted(window));
+		frame.move((window.width() - frame.width()) / 2, (window.height() - frame.height()) / 2);
+		frame.setStage(stage, done, QString::fromUtf8(words));
+		behind.show();
+		behind.activateWindow();
+		frame.setFocus();
+		QTest::qWait(300);
+		if (stage == News::Stage::Offered && !dark) {
+			QTest::keyClick(&frame, Qt::Key_Tab);
+		}
+		behind.grab().save(folder + '/' + name + ".png");
+	};
+	offer("news", { 1100, 700 }, false, News::Stage::Offered);
+	offer("news-dark", { 1100, 700 }, true, News::Stage::Loading, 0.38, "Скачиваю: 34 из 90 МБ");
+	offer("news-ready", { 1100, 700 }, false, News::Stage::Ready, 1., "Новая версия на месте. Осталось перезапустить PingoGram.");
+	offer("news-failed", { 1100, 700 }, true, News::Stage::Failed, 0., "Не скачалось. Проверьте интернет и попробуйте ещё раз.");
+	offer("news-small", { 380, 560 }, false, News::Stage::Offered);
+	offer("news-small-dark", { 420, 640 }, true, News::Stage::Loading, 0.6, "Скачиваю: 54 из 90 МБ");
 
 	// By mouse and keys, as the user would.
 	auto page = Page(nullptr, look, sections, [] { qInfo("closed"); });

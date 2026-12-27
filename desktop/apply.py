@@ -12,6 +12,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 SRC = "Telegram/SourceFiles/"
 INCLUDE = '#include "pingo/pingo.h"\n'
 SHOW = '#include "pingo/pingo_show.h"\n'
+UPDATE = '#include "pingo/pingo_update.h"\n'
+LOCK = '#include "pingo/pingo_lock.h"\n'
+KEPT = '#include "pingo/pingo_kept.h"\n'
 
 
 def include(path, after, ours=INCLUDE):
@@ -20,13 +23,15 @@ def include(path, after, ours=INCLUDE):
 
 EDITS = [
     # --- Our files and the core.
-    ("Telegram/CMakeLists.txt", "    tray.cpp\n", "    pingo/pingo.cpp\n    pingo/pingo.h\n    pingo/pingo_page.cpp\n    pingo/pingo_page.h\n    pingo/pingo_pet.cpp\n    pingo/pingo_pet.h\n    pingo/pingo_show.cpp\n    pingo/pingo_show.h\n    tray.cpp\n", 1),
+    ("Telegram/CMakeLists.txt", "    tray.cpp\n", "    pingo/pingo.cpp\n    pingo/pingo.h\n    pingo/pingo_card.cpp\n    pingo/pingo_card.h\n    pingo/pingo_kept.cpp\n    pingo/pingo_kept.h\n    pingo/pingo_lock.cpp\n    pingo/pingo_lock.h\n    pingo/pingo_news.cpp\n    pingo/pingo_news.h\n    pingo/pingo_page.cpp\n    pingo/pingo_page.h\n    pingo/pingo_pet.cpp\n    pingo/pingo_pet.h\n    pingo/pingo_show.cpp\n    pingo/pingo_show.h\n    pingo/pingo_skin.cpp\n    pingo/pingo_skin.h\n    pingo/pingo_snow.cpp\n    pingo/pingo_snow.h\n    pingo/pingo_unpack.cpp\n    pingo/pingo_unpack.h\n    pingo/pingo_update.cpp\n    pingo/pingo_update.h\n    tray.cpp\n", 1),
     ("Telegram/CMakeLists.txt", "    qrc/emoji_1.qrc\n", "    qrc/pingo.qrc\n    qrc/emoji_1.qrc\n", 1),
     ("Telegram/CMakeLists.txt", "target_include_directories(Telegram PRIVATE ${src_loc})\n", """target_include_directories(Telegram PRIVATE ${src_loc} ${PINGO_CORE}/include)
 if (WIN32)
     target_link_libraries(Telegram PRIVATE ${PINGO_CORE}/pingo_core.dll.lib)
     target_link_options(Telegram PRIVATE /DELAYLOAD:pingo_core.dll)
 endif()
+set(PINGO_BUILD 0 CACHE STRING "Number of this build of PingoGram. Without it the program looks for no updates.")
+set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE_DEFINITIONS PINGO_BUILD=${PINGO_BUILD})
 """, 1),
 
     # --- Its own name, folder and place in the taskbar: it lives next to the official program.
@@ -101,7 +106,7 @@ endif()
     (SRC + "media/view/media_view_overlay_widget.cpp", "	return (_history && !_history->peer->allowsForwarding())\n		|| (_message && _message->forbidsSaving())\n", "	return (_history\n			&& !_history->peer->allowsForwarding()\n			&& !PingoGram::AllowsCopying())\n		|| (_message && _message->forbidsSaving())\n", 1),
     # --- What lasts once, and stories.
     (SRC + "history/history_item.cpp", "	} else if (_media && _media->ttlSeconds()) {\n		return true;\n", "	} else if (_media\n		&& _media->ttlSeconds()\n		&& !PingoGram::KeepsOnce(this)) {\n		return true;\n", 1),
-    (SRC + "history/history_item.cpp", "	unarmMediaDestroy();\n	const auto wasServiceMessage = _isServiceMessage;\n", "	unarmMediaDestroy();\n	if (PingoGram::KeepsOnce(this)) {\n		if (const auto selfdestruct = Get<HistoryServiceSelfDestruct>()) {\n			selfdestruct->destructAt = TimeId();\n		}\n		return;\n	}\n	const auto wasServiceMessage = _isServiceMessage;\n", 1),
+    (SRC + "history/history_item.cpp", "	unarmMediaDestroy();\n	const auto wasServiceMessage = _isServiceMessage;\n", "	unarmMediaDestroy();\n	if (PingoGram::KeepsOnce(this)) {\n		PingoGram::Keep(this, true);\n		if (const auto selfdestruct = Get<HistoryServiceSelfDestruct>()) {\n			selfdestruct->destructAt = TimeId();\n		}\n		return;\n	}\n	const auto wasServiceMessage = _isServiceMessage;\n", 1),
     include(SRC + "data/data_story.cpp", "data/data_story.h"),
     (SRC + "data/data_story.cpp", "	return !forbidsForward() || _peer->isSelf();\n", "	return !forbidsForward()\n		|| _peer->isSelf()\n		|| PingoGram::KeepsStory(this);\n", 1),
     (SRC + "data/data_story.cpp", "	return _peer->isSelf()\n		|| (canDownloadIfPremium()", "	return _peer->isSelf()\n		|| PingoGram::KeepsStory(this)\n		|| (canDownloadIfPremium()", 1),
@@ -154,6 +159,61 @@ endif()
     include(SRC + "history/history_widget.cpp", "history/history_widget.h", SHOW),
     (SRC + "history/history_widget.cpp", "	setupSendAsToggle();\n	orderWidgets();\n", "	setupSendAsToggle();\n	PingoGram::AddChatPet(_scroll.data());\n	orderWidgets();\n", 1),
     (SRC + "history/history_widget.cpp", "void HistoryWidget::orderWidgets() {\n", "void HistoryWidget::orderWidgets() {\n	PingoGram::RaiseChatPet(this);\n", 1),
+
+    # --- What was deleted stays after a restart: the server's own bytes are kept and put back between its messages.
+    include(SRC + "history/history.cpp", "history/history.h", KEPT),
+    (SRC + "history/history.cpp", "			owner().updateEditedMessage(message);\n		}\n		return result;\n	}\n", "			owner().updateEditedMessage(message);\n		}\n		PingoGram::Seen(result, message);\n		return result;\n	}\n", 1),
+    (SRC + "history/history.cpp", "		return makeMessage(id, data, localFlags);\n	});\n", "		return makeMessage(id, data, localFlags);\n	});\n	PingoGram::Seen(result, message);\n", 1),
+    (SRC + "history/history.cpp", "	if (slice.isEmpty()) {\n		_loadedAtTop = true;\n", "	if (slice.isEmpty()) {\n		const auto kept = createItems(PingoGram::WithKept(this, slice, true));\n		if (!kept.empty()) {\n			addCreatedOlderSlice(kept);\n		}\n		_loadedAtTop = true;\n", 1),
+    (SRC + "history/history.cpp", "	if (const auto added = createItems(slice); !added.empty()) {\n		addCreatedOlderSlice(added);\n", "	const auto added = createItems(PingoGram::WithKept(this, slice, true));\n	if (!added.empty()) {\n		addCreatedOlderSlice(added);\n", 1),
+    (SRC + "history/history.cpp", "	if (const auto added = createItems(slice); !added.empty()) {\n		Assert(!isBuildingFrontBlock());\n", "	const auto added = createItems(PingoGram::WithKept(this, slice, false));\n	if (!added.empty()) {\n		Assert(!isBuildingFrontBlock());\n", 1),
+    (SRC + "history/history.cpp", "		_loadedAtTop = _loadedAtBottom = markEmpty;\n	} else {\n", "		_loadedAtTop = _loadedAtBottom = markEmpty;\n	} else {\n		PingoGram::ForgetAll(this);\n", 1),
+    (SRC + "history/history.cpp", "	Tgw::ClearDatesStorage(this, minDate, maxDate);\n", "	Tgw::ClearDatesStorage(this, minDate, maxDate);\n	PingoGram::ForgetAll(this, minDate, maxDate);\n", 1),
+    include(SRC + "data/data_histories.cpp", "pingo/pingo.h", KEPT),
+    (SRC + "data/data_histories.cpp", "			if (item->isRegular()) {\n				history->rememberDeletedMessage(itemId.msg);\n", "			if (item->isRegular()) {\n				PingoGram::Forget(item);\n				history->rememberDeletedMessage(itemId.msg);\n", 1),
+    include(SRC + "data/data_session.cpp", "pingo/pingo.h", KEPT),
+    (SRC + "data/data_session.cpp", "	groups().unregisterMessage(item);\n	removeDependencyMessage(item);\n", "	groups().unregisterMessage(item);\n	PingoGram::Gone(item);\n	removeDependencyMessage(item);\n", 1),
+    (SRC + "data/data_session.cpp", "		Reactions::CheckUnknownForUnread(this, data);\n		return;\n	}\n	if (existing->isLocalUpdateMedia()", "		Reactions::CheckUnknownForUnread(this, data);\n		return;\n	} else if (PingoGram::IsKept(existing)) {\n		return;\n	}\n	PingoGram::Seen(existing, data);\n	if (existing->isLocalUpdateMedia()", 1),
+    (SRC + "data/data_session.cpp", "				&& updateExistingMessage(data)) {\n", "				&& updateExistingMessage(data)) {\n				if (const auto sent = this->message(\n						peerFromMTP(data.vpeer_id()),\n						data.vid().v)) {\n					PingoGram::Seen(sent, message);\n				}\n", 1),
+    include(SRC + "history/history_item.cpp", "pingo/pingo.h", KEPT),
+    (SRC + "history/history_item.cpp", "	if (item->out() || item->hasUnreadMediaFlag()) {\n		return false;\n", "	if (item->out()\n		|| item->hasUnreadMediaFlag()\n		|| PingoGram::IsKept(item)) {\n		return false;\n", 1),
+    (SRC + "history/history_item.cpp", "					.ttlSeconds = media.vttl_seconds().value_or_empty(),\n					.spoiler = (media.is_spoiler()\n", "					.ttlSeconds = PingoGram::IsKept(item)\n						? 0\n						: media.vttl_seconds().value_or_empty(),\n					.spoiler = (media.is_spoiler()\n", 1),
+    (SRC + "history/history_item.cpp", "				.ttlSeconds = media.vttl_seconds().value_or_empty(),\n				.videoCover", "				.ttlSeconds = PingoGram::IsKept(item)\n					? 0\n					: media.vttl_seconds().value_or_empty(),\n				.videoCover", 1),
+    (SRC + "storage/storage_account.cpp", "	auto names = collectGoodNames();\n	_draftsMap.clear();\n", "	auto names = collectGoodNames();\n	ScheduleRemoveFolder(_basePath + u\"pingo\"_q);\n	_draftsMap.clear();\n", 1),
+
+    # --- Snow behind the messages, in topics as well, and Pingo there too.
+    (SRC + "history/history_widget.cpp", "	auto p = QPainter(this);\n	const auto clip = e->rect();\n	if (_list) {\n		const auto restrictionHidden", "	auto p = QPainter(this);\n	const auto clip = e->rect();\n	PingoGram::PaintChatSnow(p, this, clip);\n	if (_list) {\n		const auto restrictionHidden", 1),
+    include(SRC + "history/view/history_view_chat_section.cpp", "history/view/history_view_chat_section.h", SHOW),
+    (SRC + "history/view/history_view_chat_section.cpp", "	_scroll->show();\n	_scroll->setOverscrollBg(", "	_scroll->show();\n	PingoGram::AddChatPet(_scroll.get());\n	_scroll->setOverscrollBg(", 1),
+    (SRC + "history/view/history_view_chat_section.cpp", "void ChatWidget::orderWidgets() {\n", "void ChatWidget::orderWidgets() {\n	PingoGram::RaiseChatPet(this);\n", 1),
+    (SRC + "history/view/history_view_chat_section.cpp", "	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);\n\n	const auto bar", "	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);\n	{\n		auto p = QPainter(this);\n		PingoGram::PaintChatSnow(p, this, bg);\n	}\n\n	const auto bar", 1),
+
+    # --- Major, Hold and PingoGram in place of the check beside the user's own name.
+    include(SRC + "ui/unread_badge.cpp", "ui/unread_badge.h"),
+    (SRC + "ui/unread_badge.cpp", "	const auto nameWidth = descriptor.nameWidth;\n	descriptor.verified->paint(\n", "	const auto nameWidth = descriptor.nameWidth;\n	const auto seal = PingoGram::SealOf(descriptor.peer);\n	if (seal && descriptor.premiumFg) {\n		PingoGram::PaintSeal(p, *seal, style::rtlrect(\n			rectForName.x() + std::min(nameWidth, rectForName.width() - iconw),\n			rectForName.y(),\n			iconw,\n			descriptor.verified->height(),\n			descriptor.outerWidth), (*descriptor.premiumFg)->c);\n		return iconw;\n	}\n	descriptor.verified->paint(\n", 1),
+    include(SRC + "info/profile/info_profile_badge.cpp", "info/profile/info_profile_badge.h"),
+    (SRC + "info/profile/info_profile_badge.h", "		EmojiStatusId emojiStatusId;\n\n", "		EmojiStatusId emojiStatusId;\n		int pingoSeal = -1; // A mark of PingoGram in place of the check.\n\n", 1),
+    (SRC + "info/profile/info_profile_badge.cpp", "			if (icon) {\n				auto p = QPainter(check);\n", "			if (_content.pingoSeal >= 0) {\n				auto p = QPainter(check);\n				PingoGram::PaintSeal(\n					p,\n					PingoGram::Seal(_content.pingoSeal),\n					check->rect(),\n					(_overrideSt ? *_overrideSt : style).premiumFg->c);\n			} else if (icon) {\n				auto p = QPainter(check);\n", 1),
+    (SRC + "info/profile/info_profile_badge.cpp", "	return BadgeValue(peer) | rpl::map([=](BadgeType badge) {\n		if (badge != BadgeType::Verified) {\n			badge = BadgeType::None;\n		}\n		return Badge::Content{ badge };\n", "	return rpl::combine(\n		BadgeValue(peer),\n		rpl::single(rpl::empty) | rpl::then(PingoGram::Changes())\n	) | rpl::map([=](BadgeType badge, rpl::empty_value) {\n		if (badge != BadgeType::Verified) {\n			badge = BadgeType::None;\n		}\n		const auto seal = PingoGram::SealOf(peer);\n		return Badge::Content{\n			.badge = badge,\n			.pingoSeal = (seal && badge == BadgeType::Verified)\n				? int(*seal)\n				: -1,\n		};\n", 1),
+    include(SRC + "info/profile/info_profile_actions.cpp", "info/profile/info_profile_actions.h", INCLUDE + SHOW),
+    (SRC + "info/profile/info_profile_actions.cpp", "		_blocks.add(makePersonalChannel(user));\n		_blocks.addSeparator();\n", "		_blocks.add(PingoGram::MakeAccountCard(_blocks.layout(), user));\n		_blocks.addSeparator();\n		_blocks.add(makePersonalChannel(user));\n		_blocks.addSeparator();\n", 1),
+    (SRC + "info/profile/info_profile_actions.cpp", "		_blocks.add(makeAddAsContact(user));\n		addBotVerify();\n", "		_blocks.add(makeAddAsContact(user));\n		addBotVerify();\n		if (user->isSelf()) {\n			const auto note = [=] {\n				return rpl::single(\n					rpl::empty\n				) | rpl::then(PingoGram::Changes()) | rpl::map([=] {\n					return PingoGram::SealNote(user);\n				});\n			};\n			_blocks.addNote({\n				.text = note() | rpl::map([](const QString &text) {\n					return TextWithEntities{ text };\n				}),\n				.shown = note() | rpl::map([](const QString &text) {\n					return !text.isEmpty();\n				}) | rpl::distinct_until_changed(),\n			});\n		}\n", 1),
+
+    # --- Chats under a password.
+    include(SRC + "mainwidget.cpp", "mainwidget.h", LOCK + UPDATE),
+    (SRC + "mainwidget.cpp", "	cSetOtherOnline(0);\n", "	cSetOtherOnline(0);\n	PingoGram::WatchUpdates();\n", 1),
+    (SRC + "mainwidget.cpp", "		return;\n	} else if (auto peer = session().data().peerLoaded(peerId)) {\n		if (peer->migrateTo()) {\n			peer = peer->migrateTo();\n			peerId = peer->id;\n", "		return;\n	} else if (peerId && PingoGram::HoldsChat(\n			_controller,\n			peerId,\n			(params.activation == anim::activation::background),\n			crl::guard(this, [=] {\n				_controller->showPeerHistory(peerId, params, showAtMsgId);\n			}))) {\n		return;\n	} else if (auto peer = session().data().peerLoaded(peerId)) {\n		if (peer->migrateTo()) {\n			peer = peer->migrateTo();\n			peerId = peer->id;\n", 1),
+    include(SRC + "window/window_session_controller.cpp", "window/window_session_controller.h", LOCK),
+    (SRC + "window/window_session_controller.cpp", "	const auto forced = params.forceTopicsList;\n	if (showForumInDifferentWindow(", "	const auto forced = params.forceTopicsList;\n	if (PingoGram::HoldsChat(\n			this,\n			forum->peer()->id,\n			(params.activation == anim::activation::background),\n			crl::guard(this, [=, channel = forum->channel()] {\n				if (const auto now = channel->forum()) {\n					showForum(now, params, showAtMsgId);\n				}\n			}))) {\n		return;\n	} else if (showForumInDifferentWindow(", 1),
+    (SRC + "window/window_session_controller.cpp", "		const SectionShow &params) {\n	return showRepliesForMessage(\n		topic->history(),\n		topic->rootId(),\n", "		const SectionShow &params) {\n	const auto controller = parentController();\n	const auto history = topic->history();\n	const auto rootId = topic->rootId();\n	if (PingoGram::HoldsChat(\n			controller,\n			history->peer->id,\n			(params.activation == anim::activation::background),\n			crl::guard(controller, [=] {\n				controller->showRepliesForMessage(\n					history,\n					rootId,\n					itemId,\n					params);\n			}))) {\n		return;\n	}\n	return showRepliesForMessage(\n		topic->history(),\n		topic->rootId(),\n", 1),
+    include(SRC + "window/window_chat_preview.cpp", "window/window_chat_preview.h", LOCK),
+    (SRC + "window/window_chat_preview.cpp", "	return channel && channel->isCommunity();\n", "	return (channel && channel->isCommunity())\n		|| (peer && PingoGram::IsUnderPassword(peer->id));\n", 1),
+    include(SRC + "window/window_peer_menu.cpp", "window/window_peer_menu.h", INCLUDE + LOCK),
+    (SRC + "window/window_peer_menu.cpp", "	addToggleTopicClosed();\n	addToggleFolder();\n	if (const auto user = _peer->asUser()) {\n", "	addToggleTopicClosed();\n	addToggleFolder();\n	if (PingoGram::On(PingoGram::Switch::Lock)\n		&& history\n		&& !_peer->isSelf()) {\n		const auto controller = _controller;\n		const auto peer = _peer;\n		_addAction(\n			(PingoGram::IsUnderPassword(peer->id)\n				? u\"Убрать пароль\"_q\n				: u\"Закрыть паролем\"_q),\n			[=] { PingoGram::ToggleLock(controller, peer); },\n			&st::menuIconLock);\n	}\n	if (const auto user = _peer->asUser()) {\n", 1),
+    include(SRC + "window/notifications_manager.cpp", "window/notifications_manager.h", LOCK),
+    (SRC + "window/notifications_manager.cpp", "	result.hideMessageText = hideEverything\n", "	result.hideMessageText = hideEverything\n		|| (peer && PingoGram::IsUnderPassword(peer->id))\n", 1),
+    include(SRC + "dialogs/ui/dialogs_message_view.cpp", "dialogs/ui/dialogs_message_view.h", LOCK),
+    (SRC + "dialogs/ui/dialogs_message_view.cpp", "	auto preview = item->toPreview(options);\n	_leftIcon", "	auto preview = item->toPreview(options);\n	if (PingoGram::IsUnderPassword(item->history()->peer->id)) {\n		preview = { .text = { u\"Закрыт паролем\"_q } };\n	}\n	_leftIcon", 1),
 ]
 
 
@@ -164,6 +224,9 @@ PICTURES = {
     "pingo-ledge@3x.png": "pingo-ledge.png",
     "pingo-snowball@3x.png": "pingo-snowball.png",
     "pingo-snow-dark.png": "pingo-snow.png",
+    "pingo-seal-crown@3x.png": "pingo-seal-crown.png",
+    "pingo-seal-hold@3x.png": "pingo-seal-hold.png",
+    "pingo-seal-pingo@3x.png": "pingo-seal-pingo.png",
     "pingo-winter-light.jpg": "pingo-winter-light.jpg",
     "pingo-winter-dark.jpg": "pingo-winter-dark.jpg",
     "pingo-nature-1.jpg": "pingo-nature-1.jpg",

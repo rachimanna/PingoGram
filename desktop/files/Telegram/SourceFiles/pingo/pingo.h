@@ -3,6 +3,10 @@
 
 class HistoryItem;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace Data {
 class Story;
 } // namespace Data
@@ -18,6 +22,8 @@ namespace PingoGram {
 enum class Switch : uint32 {
 	KeepDeleted = 0,
 	Filter = 1,
+	Lock = 2,
+	ChatSnow = 3,
 	KeepOnce = 5,
 	KeepStories = 6,
 	IgnoreProtected = 7,
@@ -40,6 +46,7 @@ void Set(Switch which, bool on);
 [[nodiscard]] bool KeepDeleted(not_null<HistoryItem*> item);
 // When the message was deleted, 0 if it was not.
 [[nodiscard]] TimeId DeletedAt(not_null<const HistoryItem*> item);
+void Unmark(not_null<Main::Session*> session, PeerId peer, MsgId id);
 
 // Whether text and media can be copied and saved in a chat that restricts it.
 [[nodiscard]] bool AllowsCopying();
@@ -67,6 +74,36 @@ void AddReplies(not_null<QMenu*> menu, not_null<Ui::InputField*> field);
 // The level in the user's own profile, 0 for the real one.
 [[nodiscard]] int Level();
 void SetLevel(int level);
+
+// Whose verification mark the user's own profile shows; the numbers are the core's own. Switch::Verified turns it on.
+enum class Seal : uint32 {
+	Major = 0,
+	Pingo = 1,
+	Check = 2,
+	Hold = 3,
+};
+[[nodiscard]] Seal ShownSeal();
+void SetSeal(Seal seal);
+[[nodiscard]] QString SealTitle(Seal seal);
+// The mark that is drawn beside this name in place of Telegram's own check, if there is one.
+[[nodiscard]] std::optional<Seal> SealOf(not_null<const PeerData*> peer);
+void PaintSeal(QPainter &p, Seal seal, const QRect &rect, const QColor &color);
+// The line in the user's own profile, empty without one.
+[[nodiscard]] QString SealNote(not_null<const PeerData*> peer);
+
+// About when an account was made. The month counts from 1, 0 when it is not known.
+struct Month {
+	int year = 0;
+	int month = 0;
+};
+[[nodiscard]] Month AccountMade(uint64 userId);
+
+// The list of chats under a password, see pingo_lock.h.
+[[nodiscard]] bool ChatCloses(PeerId peer);
+[[nodiscard]] bool ChatClosed(PeerId peer);
+void SetChatCloses(PeerId peer, bool closes);
+void OpenChats();
+void CloseChats();
 
 // The voice of voice messages; the numbers are the core's own.
 [[nodiscard]] int Voice();

@@ -89,12 +89,18 @@ public enum PingoUpdate {
         return (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap { Int($0) } ?? Int.max
     }
 
-    /// Looks at most twice a day, and calls back on the main thread only when there is something to offer now.
+    /// Whether this run of the app has looked already.
+    private nonisolated(unsafe) static var hasLooked = false
+
+    /// Looks at every launch, and then when the app comes back on screen, but not more than once in ten minutes: a
+    /// build can come out an hour after the last one. Calls back on the main thread only when there is something to
+    /// offer now.
     public static func look(_ offer: @escaping (Version) -> Void) {
         let defaults = UserDefaults.standard, now = Date().timeIntervalSince1970
-        guard abs(now - defaults.double(forKey: self.lookedKey)) > 12 * 3600 else {
+        guard !self.hasLooked || abs(now - defaults.double(forKey: self.lookedKey)) > 600 else {
             return
         }
+        self.hasLooked = true
         self.ask(self.lists[...]) { data, version in
             defaults.set(now, forKey: self.lookedKey)
             guard version.build > self.ownBuild else {
@@ -104,9 +110,9 @@ public enum PingoUpdate {
             }
             self.found = version
             defaults.set(data, forKey: self.knownKey)
-            // After "Later" Pingo in the chat reminds of it. Without him the window comes again in three days.
+            // After "Later" Pingo in the chat reminds of it. Without him the window comes again the next day.
             let isPutOff = version.build == defaults.integer(forKey: self.laterBuildKey)
-            if !isPutOff || (PingoCore.shared?.isOn(.chatPet) != true && abs(now - defaults.double(forKey: self.laterKey)) > 3 * 24 * 3600) {
+            if !isPutOff || (PingoCore.shared?.isOn(.chatPet) != true && abs(now - defaults.double(forKey: self.laterKey)) > 24 * 3600) {
                 offer(version)
             }
         }

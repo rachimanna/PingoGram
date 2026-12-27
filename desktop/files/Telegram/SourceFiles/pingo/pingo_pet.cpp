@@ -28,8 +28,8 @@ struct Part {
 
 constexpr auto kStep = 0.11;
 constexpr auto kRelease = 28;
-constexpr auto kCellWidth = 42.;
-constexpr auto kCellHeight = 36.;
+constexpr auto kCellWidth = Pet::kCellWidth;
+constexpr auto kCellHeight = Pet::kCellHeight;
 constexpr auto kDot = 7. / 6.;
 // He stands in the snow, a little above the edge.
 constexpr auto kDepth = 6.;
@@ -49,6 +49,11 @@ constexpr auto kParts = std::array{
 	Part{ Move::Scoop, 36, 1., true, 0.2 },
 	Part{ Move::Rest, 20, 1., true },
 };
+
+[[nodiscard]] QPixmap &Worn() {
+	static auto result = QPixmap();
+	return result;
+}
 
 // One thing at one moment, in phone points from the left end of the edge; y grows upwards from it.
 struct Thing {
@@ -260,9 +265,12 @@ QPixmap Picture(const char *name) {
 		+ QString::fromLatin1(name));
 }
 
+void Pet::Wear(const QPixmap &poses) {
+	Worn() = poses;
+}
+
 Pet::Pet()
 : _poses(Picture("pingo-walk.png"))
-, _ledge(Picture("pingo-ledge.png"))
 , _ball(Picture("pingo-snowball.png")) {
 }
 
@@ -271,11 +279,19 @@ double Pet::Height(const Edge &edge) {
 		+ Walk(edge) * 0.09) * edge.scale;
 }
 
-void Pet::paintSnow(QPainter &p, const Edge &edge) {
+Ledge::Ledge() : _picture(Picture("pingo-ledge.png")) {
+}
+
+void Ledge::paint(
+		QPainter &p,
+		double left,
+		double top,
+		double width,
+		double scale) {
 	const auto ratio = p.device()->devicePixelRatioF();
 	const auto size = QSize(
-		int(std::ceil(edge.width * ratio)),
-		int(std::ceil(26. * edge.snow * ratio)));
+		int(std::ceil(width * ratio)),
+		int(std::ceil(26. * scale * ratio)));
 	if (size.width() < 8) {
 		return;
 	}
@@ -285,35 +301,39 @@ void Pet::paintSnow(QPainter &p, const Edge &edge) {
 		_laid.fill(Qt::transparent);
 		auto q = QPainter(&_laid);
 		q.setRenderHint(QPainter::SmoothPixmapTransform);
-		const auto corner = 0.08 * _ledge.width();
+		const auto corner = 0.08 * _picture.width();
 		const auto wide = std::min(
-			corner * size.height() / _ledge.height(),
+			corner * size.height() / _picture.height(),
 			size.width() / 2.);
-		const auto high = double(_ledge.height());
+		const auto high = double(_picture.height());
 		q.drawPixmap(
 			QRectF(wide, 0., size.width() - 2 * wide, size.height()),
-			_ledge,
-			QRectF(corner, 0., _ledge.width() - 2 * corner, high));
+			_picture,
+			QRectF(corner, 0., _picture.width() - 2 * corner, high));
 		// Drawn over one another by a pixel, so no seam is seen.
 		q.setCompositionMode(QPainter::CompositionMode_Source);
-		const auto more = _ledge.height() / double(size.height());
+		const auto more = _picture.height() / double(size.height());
 		q.drawPixmap(
 			QRectF(0., 0., wide + 1., size.height()),
-			_ledge,
+			_picture,
 			QRectF(0., 0., corner + more, high));
 		q.drawPixmap(
 			QRectF(size.width() - wide - 1., 0., wide + 1., size.height()),
-			_ledge,
-			QRectF(_ledge.width() - corner - more, 0., corner + more, high));
+			_picture,
+			QRectF(_picture.width() - corner - more, 0., corner + more, high));
 	}
 	p.drawPixmap(
 		QRectF(
-			edge.left,
-			edge.top - 13. * edge.snow,
+			left,
+			top - 13. * scale,
 			size.width() / ratio,
 			size.height() / ratio),
 		_laid,
 		QRectF(_laid.rect()));
+}
+
+void Pet::paintSnow(QPainter &p, const Edge &edge) {
+	_ledge.paint(p, edge.left, edge.top, edge.width, edge.snow);
 }
 
 void Pet::paint(QPainter &p, const Edge &edge, double time) {
@@ -328,7 +348,21 @@ void Pet::paint(QPainter &p, const Edge &edge, double time) {
 			p.translate(2. * rect.center().x(), 0.);
 			p.scale(-1., 1.);
 		}
-		p.drawPixmap(rect, thing.pose ? _poses : _ball, thing.source);
+		const auto &worn = Worn();
+		if (!thing.pose) {
+			p.drawPixmap(rect, _ball, thing.source);
+		} else if (worn.isNull()) {
+			p.drawPixmap(rect, _poses, thing.source);
+		} else {
+			const auto pose = int(thing.source.x() / thing.source.width());
+			const auto width = worn.width() / double(kColumns);
+			const auto height = worn.height() * kColumns / double(kPoses);
+			p.drawPixmap(rect, worn, QRectF(
+				(pose % kColumns) * width,
+				(pose / kColumns) * height,
+				width,
+				height));
+		}
 		if (thing.mirrored) {
 			p.restore();
 		}

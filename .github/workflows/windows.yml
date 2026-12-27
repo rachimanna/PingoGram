@@ -185,6 +185,7 @@ jobs:
             -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
             -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
+            -D PINGO_BUILD=${{ github.run_number }} ^
             -D PINGO_CORE=C:/TBuild/core || exit /b 1
           cmake --build ..\out --config Release --parallel --target Telegram || exit /b 1
 
