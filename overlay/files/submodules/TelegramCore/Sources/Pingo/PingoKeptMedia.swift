@@ -17,7 +17,36 @@ public enum PingoKeptMedia {
     private nonisolated(unsafe) static var sizes: [String: Int64] = [:]
 
     /// Files that are kept as soon as they finish loading. Used on the queue only.
-    private nonisolated(unsafe) static var waiting: [String: Disposable] = [:]
+    private nonisolated(unsafe) static var waiting: [String: DisposableSet] = [:]
+    private nonisolated(unsafe) static var tickets: [String: UUID] = [:]
+    private struct Download {
+        let path: String
+        let box: MediaBox
+        let id: MediaResourceId
+        let begin: () -> Disposable
+    }
+    private nonisolated(unsafe) static var pending: [Download] = []
+
+    private static func drain() {
+        while self.waiting.count < 20, !self.pending.isEmpty {
+            let item = self.pending.removeFirst()
+            if self.waiting[item.path] != nil { continue }
+            if FileManager.default.fileExists(atPath: item.box.storePathsForId(item.id).complete) {
+                self.link(item.id, mediaBox: item.box)
+            } else {
+                self.wait(item.id, mediaBox: item.box, loading: item.begin())
+            }
+        }
+    }
+
+    private static func cancel(_ matches: (String) -> Bool) {
+        self.pending.removeAll { matches($0.path) }
+        for path in self.waiting.keys.filter(matches) {
+            self.tickets[path] = nil
+            self.waiting.removeValue(forKey: path)?.dispose()
+        }
+        self.drain()
+    }
 
     /// False when it did not work out, and then the app's log says why.
     @discardableResult
@@ -76,18 +105,24 @@ public enum PingoKeptMedia {
         if let loading {
             wait.add(loading)
         }
+        let ticket = UUID()
+        self.tickets[path] = ticket
         wait.add((mediaBox.resourceData(id: id)
         |> filter { $0.complete }
         |> take(1)
         |> timeout(600.0, queue: Queue.concurrentDefaultQueue(), alternate: .complete())).startStrict(next: { _ in
             self.queue.async {
-                if self.waiting[path] != nil {
+                if self.tickets[path] == ticket {
                     self.link(id, mediaBox: mediaBox)
                 }
             }
         }, completed: {
             self.queue.async {
-                self.waiting.removeValue(forKey: path)?.dispose()
+                if self.tickets[path] == ticket {
+                    self.tickets[path] = nil
+                    self.waiting.removeValue(forKey: path)?.dispose()
+                    self.drain()
+                }
             }
         }))
     }
@@ -134,7 +169,8 @@ public enum PingoKeptMedia {
 
     /// A message that was deleted before the user saw it has no photo or video on the phone yet. The server still gives
     /// the file for a while after the message itself is gone, so it is loaded right away.
-    static func load(_ message: Message, mediaBox: MediaBox) {
+    @discardableResult
+    static func load(_ message: Message, mediaBox: MediaBox) -> Bool {
         var files: [(id: MediaResourceId, reference: MediaResourceReference, type: MediaResourceUserContentType)] = []
         for media in message.effectiveMedia {
             let reference = AnyMediaReference.message(message: MessageReference(message), media: media)
@@ -145,13 +181,22 @@ public enum PingoKeptMedia {
             }
         }
         guard !files.isEmpty else {
-            return
+            return false
         }
+        let batch = files
+        let peer = message.id.peerId
         self.queue.async {
-            for file in files where self.waiting.count < 20 && !FileManager.default.fileExists(atPath: mediaBox.storePathsForId(file.id).complete) {
-                self.wait(file.id, mediaBox: mediaBox, loading: fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: file.type, reference: file.reference).startStrict())
+            for file in batch {
+                let path = mediaBox.pingoKeptPath(file.id)
+                guard self.waiting[path] == nil, !self.pending.contains(where: { $0.path == path }) else { continue }
+                guard self.pending.count < 200 else { break }
+                self.pending.append(Download(path: path, box: mediaBox, id: file.id, begin: {
+                    fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(peer), userContentType: file.type, reference: file.reference).startStrict()
+                }))
             }
+            self.drain()
         }
+        return true
     }
 
     /// The messages are being removed for good: their files become ordinary cache again.
@@ -185,8 +230,9 @@ public enum PingoKeptMedia {
             return
         }
         self.queue.async {
+            let paths = Set(resourceIds.map { mediaBox.pingoKeptPath($0) })
+            self.cancel { paths.contains($0) }
             for id in resourceIds {
-                self.waiting.removeValue(forKey: mediaBox.pingoKeptPath(id))?.dispose()
                 self.unlink(id, mediaBox: mediaBox)
             }
         }
@@ -217,6 +263,7 @@ public enum PingoKeptMedia {
     public static func clear(_ account: Account) -> Bool {
         let mediaBox = account.postbox.mediaBox
         return self.queue.sync {
+            self.cancel { $0.hasPrefix(mediaBox.pingoKeptFolder + "/") }
             let ids = self.names(mediaBox).map { MediaResourceId($0) }
             self.sizes[mediaBox.pingoKeptFolder] = nil
             guard self.hasFiles(mediaBox) else {

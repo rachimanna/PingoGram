@@ -105,10 +105,10 @@ func video(_ url: URL) {
     group.enter()
     let source = PingoVoiceCopy(frames: nil, samples: sound, rate: rate, start: .zero)
     source.write(to: voice, on: DispatchQueue(label: "s"), next: { source.nextSound() }, end: { group.leave() })
-    group.wait()
+    check(group.wait(timeout: .now() + 30) == .success, "test writer stalled")
     let done = DispatchSemaphore(value: 0)
     writer.finishWriting { done.signal() }
-    done.wait()
+    check(done.wait(timeout: .now() + 30) == .success, "test writer did not finish")
     check(writer.status == .completed, "test video: \(String(describing: writer.error))")
 }
 let from = URL(fileURLWithPath: home + "/a.mp4"), to = URL(fileURLWithPath: home + "/b.mp4")
@@ -118,6 +118,9 @@ let isDone = PingoVoiceVideo.convert(from, to: to)
 let spent = Date().timeIntervalSince(started)
 let result = AVURLAsset(url: to)
 check(isDone && result.tracks.count == 2 && abs(CMTimeGetSeconds(result.duration) - 8) < 0.2, "round video: \(CMTimeGetSeconds(result.duration)) s, \(spent) s of work")
+
+let audioDuration = result.tracks(withMediaType: .audio).first?.timeRange.duration.seconds ?? 0
+check(abs(audioDuration - 8) < 0.2, "round video audio: \(audioDuration) s")
 
 /// The Keychain has no place in a test.
 enum PingoVault {

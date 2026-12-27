@@ -35,7 +35,7 @@ constexpr auto kSilence = 30 * 1000;
 constexpr auto kMostBytes = qint64(1024) * 1024 * 1024;
 constexpr auto kMegabyte = 1024 * 1024;
 
-const auto kList = u"https://pingogram.github.io/windows.json"_q;
+const auto kList = u"https://github.com/pingogram/pingogram.github.io/releases/download/windows-feed/windows.json"_q;
 const auto kFiles = u"https://github.com/pingogram/pingogram.github.io/releases/download/"_q;
 
 struct Version {

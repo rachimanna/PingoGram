@@ -11,7 +11,7 @@ public enum PingoVoiceVideo {
         }
         DispatchQueue.global(qos: .userInitiated).async {
             let source = URL(fileURLWithPath: path)
-            let result = source.deletingPathExtension().appendingPathExtension("voice.mp4")
+            let result = source.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".voice.mp4")
             var isDone = self.convert(source, to: result)
             if isDone {
                 do {
@@ -37,7 +37,7 @@ public enum PingoVoiceVideo {
             return (try? FileManager.default.copyItem(at: source, to: result)) != nil
         }
         let rate = 48000.0
-        guard let samples = self.voice(of: sound, in: asset, rate: rate) else {
+        guard let samples = self.voice(of: sound, in: asset, rate: rate), !samples.isEmpty else {
             return false
         }
         try? FileManager.default.removeItem(at: result)
@@ -69,15 +69,25 @@ public enum PingoVoiceVideo {
         copy.write(to: pictureInput, on: DispatchQueue(label: "app.pingogram.voice.picture"), next: { copy.nextFrame() }, end: { both.leave() })
         both.enter()
         copy.write(to: soundInput, on: DispatchQueue(label: "app.pingogram.voice.sound"), next: { copy.nextSound() }, end: { both.leave() })
-        both.wait()
-        guard reader.status != .failed, writer.status == .writing else {
+        // A failed writer may never make the other input ready again.
+        guard both.wait(timeout: .now() + 90) == .success,
+              reader.status == .completed, writer.status == .writing, copy.complete else {
+            reader.cancelReading()
             writer.cancelWriting()
             return false
         }
         let written = DispatchSemaphore(value: 0)
         writer.finishWriting { written.signal() }
-        written.wait()
-        return writer.status == .completed
+        guard written.wait(timeout: .now() + 30) == .success else {
+            writer.cancelWriting()
+            return false
+        }
+        guard writer.status == .completed,
+              let audio = AVURLAsset(url: result).tracks(withMediaType: .audio).first else {
+            return false
+        }
+        // Allow for AAC packet padding and encoder delay.
+        return abs(audio.timeRange.duration.seconds - Double(samples.count) / rate) < 0.15
     }
 
     private static func voice(of track: AVAssetTrack, in asset: AVAsset, rate: Double) -> [Int16]? {
@@ -98,14 +108,14 @@ public enum PingoVoiceVideo {
         var result: [Int16] = [], piece: [Int16] = []
         while let buffer = output.copyNextSampleBuffer() {
             guard let block = CMSampleBufferGetDataBuffer(buffer) else {
-                continue
+                return nil
             }
             let size = CMBlockBufferGetDataLength(block)
+            guard size > 0, size % 2 == 0 else { return nil }
             piece = [Int16](repeating: 0, count: size / 2)
             let status = piece.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: size / 2 * 2, destination: $0.baseAddress!) }
-            if status == noErr {
-                result.append(contentsOf: piece.withUnsafeBufferPointer { recorder.feed($0) })
-            }
+            guard status == noErr else { return nil }
+            result.append(contentsOf: piece.withUnsafeBufferPointer { recorder.feed($0) })
         }
         result.append(contentsOf: recorder.finish())
         return reader.status == .completed ? result : nil
@@ -135,13 +145,26 @@ final class PingoVoiceCopy: @unchecked Sendable {
         self.format = format
     }
 
+    // Each queue owns one flag. The caller reads both only after both queues leave the group.
+    private var videoOK = false
+    private var audioOK = false
+    var complete: Bool { videoOK && audioOK && place == samples.count }
+
     func write(to input: AVAssetWriterInput, on queue: DispatchQueue, next: @escaping @Sendable () -> CMSampleBuffer?, end: @escaping @Sendable () -> Void) {
         nonisolated(unsafe) let input = input
         nonisolated(unsafe) var isOver = false
         input.requestMediaDataWhenReady(on: queue) {
             while !isOver && input.isReadyForMoreMediaData {
-                guard let buffer = next(), input.append(buffer) else {
+                let buffer = next()
+                guard let buffer, input.append(buffer) else {
                     isOver = true
+                    if buffer == nil {
+                        if input.mediaType == .audio {
+                            self.audioOK = self.place == self.samples.count
+                        } else {
+                            self.videoOK = true
+                        }
+                    }
                     input.markAsFinished()
                     end()
                     return
@@ -169,7 +192,7 @@ final class PingoVoiceCopy: @unchecked Sendable {
         }
         var buffer: CMSampleBuffer?
         let time = CMTimeAdd(self.start, CMTime(value: CMTimeValue(self.place), timescale: CMTimeScale(self.rate)))
-        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count, presentationTimeStamp: time, packetDescriptions: nil, sampleBufferOut: &buffer)
+        guard CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: count, presentationTimeStamp: time, packetDescriptions: nil, sampleBufferOut: &buffer) == noErr, let buffer else { return nil }
         self.place += count
         return buffer
     }

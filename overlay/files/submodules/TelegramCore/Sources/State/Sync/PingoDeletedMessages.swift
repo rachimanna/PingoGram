@@ -106,6 +106,7 @@ func pingoKeep(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox)
     }
     let now = Int32(Date().timeIntervalSince1970)
     var kept = Set<MessageId>()
+    var loadBudget = 20
     for id in ids {
         guard id.namespace == Namespaces.Message.Cloud, let message = transaction.getMessage(id), !message.media.contains(where: { $0 is TelegramMediaAction }) else {
             continue
@@ -121,9 +122,9 @@ func pingoKeep(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox)
         }
         kept.insert(id)
         PingoKeptMedia.keep(message, mediaBox: mediaBox)
-        // Older ones and whole chats at once are not worth it: their files are on the phone or gone from the server.
-        if message.flags.contains(.Incoming), ids.count <= 20, now - message.timestamp < 24 * 60 * 60 {
-            PingoKeptMedia.load(message, mediaBox: mediaBox)
+        // Cap automatic work per batch, but do not drop the entire batch at 21 messages.
+        if message.flags.contains(.Incoming), loadBudget > 0, Int64(now) - Int64(message.timestamp) < 24 * 60 * 60 {
+            if PingoKeptMedia.load(message, mediaBox: mediaBox) { loadBudget -= 1 }
         }
         if let old = rules.mark(mediaBox.pingoAccount, id.peerId.toInt64(), id.namespace, id.id, now) {
             _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: [MessageId(peerId: PeerId(old.peer), namespace: old.namespace, id: old.id)])

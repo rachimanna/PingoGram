@@ -216,3 +216,27 @@ jobs:
           name: PingoGram-Windows
           path: PingoGram
           retention-days: 14
+
+  publish:
+    needs: app
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/claude/hopeful-goldberg-0nci7q' && contains(github.event.head_commit.message, '[publish-windows]')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Windows
+          path: PingoGram
+      - name: Publish the tested Windows folder separately from the iPhone release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s PingoGram/PingoGram.exe
+          test -s PingoGram/pingo_core.dll
+          (cd PingoGram && zip -q -r ../PingoGram-Windows.zip .)
+          sha256sum PingoGram-Windows.zip > SHA256SUMS
+          gh release create "windows-$GITHUB_RUN_NUMBER" PingoGram-Windows.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "PingoGram Windows $GITHUB_RUN_NUMBER" --notes "Windows x64"

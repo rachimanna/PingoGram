@@ -29,6 +29,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <unordered_map>
 
 namespace PingoGram {
 namespace {
@@ -161,7 +162,9 @@ private:
 	[[nodiscard]] QString mediaName(quint64 id) const;
 	[[nodiscard]] Chat &chat(PeerId peer);
 	[[nodiscard]] QByteArray read(const QString &name) const;
-	void write(const QString &name, const QByteArray &bytes) const;
+	bool write(const QString &name, const QByteArray &bytes, bool sync = false) const;
+	bool decode(const QByteArray &bytes, Chat &result) const;
+	void collectUnused();
 	void remove(const Record &record) const;
 
 	void addMedia(not_null<HistoryItem*> item, Record &record);
@@ -176,6 +179,11 @@ private:
 	std::unordered_map<const HistoryItem*, QByteArray> _seen;
 	base::flat_map<PeerId, Chat> _chats;
 	base::flat_set<PeerId> _changed;
+	std::unordered_map<quint64, int> _references;
+	std::vector<Record> _unused;
+	bool _indexed = false;
+	bool _complete = true;
+	base::flat_set<PeerId> _unreadable;
 	std::vector<Waiting> _waiting;
 	base::Timer _saveTimer;
 	rpl::lifetime _waitingLifetime;
@@ -242,16 +250,17 @@ QByteArray Keeper::read(const QString &name) const {
 	return result;
 }
 
-void Keeper::write(const QString &name, const QByteArray &bytes) const {
+bool Keeper::write(const QString &name, const QByteArray &bytes, bool sync) const {
 	const auto key = _session->account().local().peekLegacyLocalKey();
 	if (!key) {
-		return;
+		return false;
 	}
 	auto data = Storage::details::EncryptedDescriptor(
 		sizeof(quint32) + bytes.size());
 	data.stream << bytes;
-	auto file = Storage::details::FileWriteDescriptor(name, folder());
+	auto file = Storage::details::FileWriteDescriptor(name, folder(), sync);
 	file.writeEncrypted(data, key);
+	return file.finish();
 }
 
 void Keeper::remove(const Record &record) const {
@@ -271,19 +280,35 @@ Chat &Keeper::chat(PeerId peer) {
 		return i->second;
 	}
 	auto &result = _chats.emplace(peer, Chat()).first->second;
-	const auto bytes = _onDisk.contains(nameOf(peer))
-		? read(nameOf(peer))
-		: QByteArray();
+	const auto name = nameOf(peer);
+	if (_onDisk.contains(name)) {
+		if (!decode(read(name), result)) {
+			_unreadable.emplace(peer);
+			_complete = false;
+		}
+		if (!_indexed) {
+			for (const auto &entry : result) {
+				if (entry.second.mediaId) {
+					++_references[entry.second.mediaId];
+				}
+			}
+			_onDisk.erase(_onDisk.find(name));
+		}
+	}
+	return result;
+}
+
+bool Keeper::decode(const QByteArray &bytes, Chat &result) const {
 	if (bytes.isEmpty()) {
-		return result;
+		return false;
 	}
 	auto stream = QDataStream(bytes);
 	stream.setVersion(QDataStream::Qt_5_1);
 	auto version = qint32(), count = qint32();
 	stream >> version >> count;
-	if (version != kVersion) {
+	if (version != kVersion || count < 0 || stream.status() != QDataStream::Ok) {
 		LOG(("Pingo Error: kept messages of version %1.").arg(version));
-		return result;
+		return false;
 	}
 	for (auto left = count; left > 0; --left) {
 		auto id = qint64();
@@ -313,7 +338,7 @@ Chat &Keeper::chat(PeerId peer) {
 		}
 		if (stream.status() != QDataStream::Ok) {
 			LOG(("Pingo Error: kept messages are cut short."));
-			break;
+			return false;
 		}
 		record.date = date;
 		record.once = (once != 0);
@@ -321,7 +346,41 @@ Chat &Keeper::chat(PeerId peer) {
 		record.key = { high, low };
 		result.emplace(MsgId(id), std::move(record));
 	}
-	return result;
+	return int(result.size()) == count;
+}
+
+void Keeper::collectUnused() {
+	if (_unused.empty() || !_changed.empty()) {
+		return;
+	}
+	// Include unopened chats once, without retaining their message bodies.
+	if (!_indexed) {
+		for (const auto &name : _onDisk) {
+			if (!name.startsWith(u"chat"_q)) {
+				continue;
+			}
+			auto records = Chat();
+			if (!decode(read(name), records)) {
+				_complete = false;
+				break;
+			}
+			for (const auto &entry : records) {
+				if (entry.second.mediaId) {
+					++_references[entry.second.mediaId];
+				}
+			}
+		}
+		_indexed = true;
+	}
+	// An unreadable chat may still own the file.
+	if (_complete) {
+		for (const auto &record : _unused) {
+			if (!_references.count(record.mediaId)) {
+				remove(record);
+			}
+		}
+	}
+	_unused.clear();
 }
 
 void Keeper::changed(PeerId peer) {
@@ -335,6 +394,10 @@ void Keeper::save() {
 	_saveTimer.cancel();
 	for (const auto &peer : base::take(_changed)) {
 		const auto &list = chat(peer);
+		if (_unreadable.contains(peer)) {
+			LOG(("Pingo Error: refusing to overwrite an unreadable chat."));
+			continue;
+		}
 		auto bytes = QByteArray();
 		auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
 		stream.setVersion(QDataStream::Qt_5_1);
@@ -359,7 +422,15 @@ void Keeper::save() {
 				stream << one;
 			}
 		}
-		write(nameOf(peer), bytes);
+		if (stream.status() != QDataStream::Ok || !write(nameOf(peer), bytes, true)) {
+			LOG(("Pingo Error: chat write failed, retrying."));
+			_changed.emplace(peer);
+		}
+	}
+	if (!_changed.empty()) {
+		_saveTimer.callOnce(5 * kSaveDelay);
+	} else {
+		collectUnused();
 	}
 }
 
@@ -403,6 +474,9 @@ void Keeper::keep(not_null<HistoryItem*> item, bool once) {
 	}
 	auto &added = list.emplace(item->id, std::move(record)).first->second;
 	addMedia(item, added);
+	if (added.mediaId) {
+		++_references[added.mediaId];
+	}
 	changed(peer);
 }
 
@@ -517,7 +591,16 @@ void Keeper::forget(PeerId peer, MsgId id) {
 	auto &list = chat(peer);
 	const auto i = list.find(id);
 	if (i != end(list)) {
-		remove(i->second);
+		if (const auto media = i->second.mediaId) {
+			const auto ref = _references.find(media);
+			if (ref != _references.end() && --ref->second == 0) {
+				_references.erase(ref);
+				auto file = Record();
+				file.mediaId = media;
+				file.path = i->second.path;
+				_unused.push_back(std::move(file));
+			}
+		}
 		list.erase(i);
 		changed(peer);
 		Unmark(_session, peer, id);

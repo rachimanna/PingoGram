@@ -29,6 +29,28 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
     assert!(should_keep(true, 0) && !should_keep(false, 0));
     for f in [fact::SECRET_CHAT, fact::DISAPPEARING, fact::AUTO_DELETE] { assert!(!should_keep(true, f)); }
 }
+#[test]
+fn bulk_forget_preserves_order_and_round_trips() {
+    let mut state = State::default();
+    let key = |id| Key { peer: 9, space: 0, id };
+    for id in 0..MAX_KEPT as i32 {
+        state.deleted.mark(1, key(id), 20);
+    }
+    state.deleted.mark(2, key(0), 30);
+    for id in (0..MAX_KEPT as i32).step_by(2) {
+        assert!(state.deleted.forget(1, key(id)));
+    }
+    state.deleted.mark(1, key(0), 40);
+    let list = state.deleted.of_peer(1, 9);
+    assert_eq!(list.len(), MAX_KEPT / 2 + 1);
+    assert_eq!(list.first(), Some(&key(1)));
+    assert_eq!(list.last(), Some(&key(0)));
+    assert_eq!(decode(&encode(&state)).as_ref(), Some(&state));
+    state.deleted.forget_peer(1, 9);
+    assert_eq!(state.deleted.time(2, key(0)), Some(30));
+    assert_eq!(state.deleted.len(), 1);
+}
+
 #[test] fn deleted_makes_room() {
     let mut d = DeletedLog::default(); let k = |id| Key { peer: 1, space: 0, id };
     for i in 0..MAX_KEPT as i32 { assert_eq!(d.mark(3, k(i), i + 1), None); }

@@ -43,7 +43,7 @@ final class PingoSnowView: UIView {
                 duration: isNear ? .random(in: 8 ... 11) : isCrystal ? .random(in: 11 ... 16) : .random(in: 15 ... 23), phase: .random(in: 0 ... 1)
             ))
         }
-        for name in [UIApplication.didBecomeActiveNotification, PingoHeat.changed] {
+        for name in [UIApplication.didBecomeActiveNotification, PingoHeat.changed, UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
     }
@@ -56,7 +56,7 @@ final class PingoSnowView: UIView {
             guard let self else {
                 return
             }
-            if self.heat != PingoHeat.current || (self.isFalling && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
+            if self.reduced != UIAccessibility.isReduceMotionEnabled || self.heat != PingoHeat.current || (self.isFalling && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
                 self.restart()
             }
         }
@@ -127,11 +127,14 @@ final class PingoSnowView: UIView {
         }
     }
 
+    private var reduced = false
+
     private func restart() {
         let size = self.laidOut
         guard size.width > 0 else {
             return
         }
+        self.reduced = UIAccessibility.isReduceMotionEnabled
         self.heat = PingoHeat.current
         let count = self.heat == .cool ? self.flakes.count : self.heat == .warm ? PingoSnowView.fewer : PingoSnowView.few
         for (i, flake) in self.flakes.enumerated() {
@@ -145,7 +148,7 @@ final class PingoSnowView: UIView {
                 flake.layer.position = place(flake.phase)
                 flake.layer.transform = CATransform3DMakeRotation(flake.angle, 0, 0, 1)
             }
-            guard self.isFalling, !isLeftOut else {
+            guard self.isFalling, !self.reduced, !isLeftOut else {
                 continue
             }
             let path = CAKeyframeAnimation(keyPath: "position")
