@@ -500,8 +500,8 @@ public final class PingoChatPet: UIView {
                 }
                 // The hand of a photo swings closer to its head.
                 let back: CGFloat = self.skin == nil ? 0 : 5
-                let low = hand(18, 3), held = hand(20, 14), up = hand(-13 - back, 22), leaves = at + Double(PingoChatPet.release)
-                spots += [(at, low), (at + 13, low), (at + 14.5, held), (at + 21.5, held), (at + 23, up), (leaves - 1, up)]
+                let low = hand(18, 3), held = hand(20, 14), up = hand(-13 - back, 22), over = hand(3, 37), leaves = at + Double(PingoChatPet.release)
+                spots += [(at, low), (at + 13, low), (at + 14.5, held), (at + 21.5, held), (at + 22.3, over), (at + 23, up), (leaves - 1, up), (leaves - 0.5, over)]
                 sizes += [(at, 0.2), (at + 2, 0.2), (at + 4, 0.45), (at + 6, 0.45), (at + 8, 0.72), (at + 10, 0.72), (at + 12, 1), (at + 16, 1), (at + 17, 0.86), (at + 18, 1), (at + 19, 0.88), (at + 20, 0.95)]
                 lights += [(at + 2, 0), (at + 2.5, 1)]
                 for (i, dig) in [2.0, 6, 10].enumerated() where i != 1 {

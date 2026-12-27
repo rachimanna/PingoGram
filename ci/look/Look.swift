@@ -123,6 +123,7 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
         UserDefaults.standard.set(99, forKey: "pingo.update.laterBuild")
         UserDefaults.standard.set(0, forKey: "pingo.update.reminded")
         PingoCore.start(directory: NSTemporaryDirectory())?.set(.petSnow, on: isChat)
+        PingoSkin.takeOff()
         let window = UIWindow(windowScene: scene), screen = UIViewController()
         screen.view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.8, green: 0.87, blue: 0.79, alpha: 1) }
         window.rootViewController = screen
