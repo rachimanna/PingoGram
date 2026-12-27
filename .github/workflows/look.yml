@@ -66,7 +66,7 @@ jobs:
             id=$(xcrun simctl create look "$type" "$RUNTIME")
             xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
             xcrun simctl install "$id" "$RUNNER_TEMP/Look.app"
-            for kind in light home homedark skin pet petdark; do
+            for kind in light home homedark more voice voicedark seal icon skin pet petdark; do
               if [[ "$kind" == *dark ]]; then xcrun simctl ui "$id" appearance dark; else xcrun simctl ui "$id" appearance light; fi
               xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "${kind%dark}"; sleep 5
               xcrun simctl io "$id" screenshot "$RUNNER_TEMP/out/${type##*.}-$kind.png"
@@ -84,6 +84,6 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/out"
           for f in *.png; do
-            sips -s format jpeg -s formatOptions 60 --resampleWidth 390 "$f" --out "${f%.png}.jpg" > /dev/null
+            sips -s format jpeg -s formatOptions 72 --resampleWidth ${WIDTH:-1170} "$f" --out "${f%.png}.jpg" > /dev/null
             echo "PICTURE ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
           done

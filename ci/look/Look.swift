@@ -17,7 +17,7 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
         if isShort {
             news = nil
         }
-        if let kind = ["skin", "home"].first(where: CommandLine.arguments.contains) {
+        if let kind = ["skin", "home", "more", "voice", "seal", "icon"].first(where: CommandLine.arguments.contains) {
             self.showPage(kind, in: scene)
             return
         }
@@ -52,11 +52,29 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
         self.window = window
         let show = {
             let isDark = screen.traitCollection.userInterfaceStyle == .dark
-            let page: PingoPage = kind == "skin" ? PingoSkinPage(isDark: isDark) : PingoSettingsPage(core: core, isDark: isDark)
+            for feature in [PingoCore.Feature.keepDeleted, .chatSnow, .petSnow, .voice, .keepOneshot, .keepStories, .ignoreProtected, .chatLock, .verification] {
+                core.set(feature, on: true)
+            }
+            let page: PingoPage
+            switch kind {
+            case "skin":
+                page = PingoSkinPage(isDark: isDark)
+            case "voice":
+                page = PingoVoicePage(core: core, isDark: isDark)
+            case "seal":
+                page = PingoSealPage(core: core, isDark: isDark)
+            case "icon":
+                page = PingoIconPage(isDark: isDark)
+            default:
+                page = PingoSettingsPage(core: core, isDark: isDark)
+            }
             page.frame = window.bounds
             screen.view.addSubview(page)
             page.update(size: window.bounds.size, insets: window.safeAreaInsets)
             page.setVisible(true)
+            if kind == "more" {
+                self.scroll(in: page)
+            }
         }
         guard kind == "skin", let figure = Bundle.main.url(forResource: "figure", withExtension: "png").flatMap({ try? Data(contentsOf: $0) }) else {
             PingoSkin.takeOff()
