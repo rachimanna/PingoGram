@@ -28,6 +28,8 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 355
+    outputs:
+      state: ${{ steps.build.outputs.state }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,6 +60,10 @@ jobs:
         run: |
           git clone --depth 1 --recurse-submodules --shallow-submodules --jobs 8 \
             --branch "$(cat TELEGRAM_VERSION)" https://github.com/TelegramMessenger/Telegram-iOS.git "$SOURCE"
+          # A newer engine than the one this Telegram came with: it no longer leaves files waiting for ever after a short
+          # loss of the network.
+          git -C "$SOURCE/third-party/mtproto-engine" fetch --depth 1 origin "$(cat ENGINE_VERSION)"
+          git -C "$SOURCE/third-party/mtproto-engine" checkout -q FETCH_HEAD
           python3 overlay/apply.py "$SOURCE"
 
       - name: Choose Xcode
@@ -116,3 +122,12 @@ jobs:
         run: |
           gh release create "build-$GITHUB_RUN_NUMBER" "$OUTPUT"/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PingoGram $GITHUB_RUN_NUMBER" --notes-file "$OUTPUT/notes.md"
+
+  site:
+    needs: build
+    if: needs.build.outputs.state == 'done' && inputs.publish != 'false'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/site.yml

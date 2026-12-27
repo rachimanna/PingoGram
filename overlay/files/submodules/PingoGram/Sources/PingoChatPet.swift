@@ -1,7 +1,8 @@
 import UIKit
 
 /// Pixel Pingo skating along the top edge of the message field, or of a card in our settings. One small picture holds
-/// all his poses, and the system plays them by itself: the app does no work while he moves. He never takes touches.
+/// all his poses, and the system plays them by itself: the app does no work while he moves. He takes touches only while a
+/// newer PingoGram is out: a tap on him opens the window about it.
 public final class PingoChatPet: UIView {
     static let changed = Notification.Name("PingoChatPetChanged")
 
@@ -32,14 +33,20 @@ public final class PingoChatPet: UIView {
     private var began: CFTimeInterval?
     private enum Life { case none, still, moving }
     private var life = Life.none
+    /// What he says about an update, now and then.
+    private var note: UILabel?
+    private static let noteTime: TimeInterval = 8
 
     /// In our settings he does not depend on the switch for chats.
     public init(isAlwaysThere: Bool = false) {
         self.isAlwaysThere = isAlwaysThere
         super.init(frame: .zero)
-        self.isUserInteractionEnabled = false
+        self.isUserInteractionEnabled = !isAlwaysThere
         self.accessibilityElementsHidden = true
         self.isHidden = true
+        if !isAlwaysThere {
+            self.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(self.tapped)))
+        }
         self.sprite.magnificationFilter = .nearest
         self.sprite.anchorPoint = CGPoint(x: 0.5, y: 1)
         self.sprite.contentsRect = PingoChatPet.rect(PingoChatPet.script[2].move.poses.lowerBound)
@@ -59,6 +66,89 @@ public final class PingoChatPet: UIView {
     }
 
     required init?(coder: NSCoder) { return nil }
+
+    /// He is touched where he is seen, not where he set out from. Everything beside him belongs to the chat.
+    override public func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !self.isAlwaysThere, !self.isHidden, self.life != .none, PingoUpdate.found != nil else {
+            return nil
+        }
+        let place = (self.sprite.presentation() ?? self.sprite).frame.insetBy(dx: 8, dy: 0)
+        return place.contains(point) || self.note?.frame.contains(point) == true ? self : nil
+    }
+
+    @objc private func tapped() {
+        guard PingoUpdate.found != nil else {
+            return
+        }
+        self.window?.endEditing(true)
+        PingoUpdate.show?()
+    }
+
+    override public func accessibilityActivate() -> Bool {
+        self.tapped()
+        return PingoUpdate.found != nil
+    }
+
+    /// He stands still beside it. It is blue with white letters, so it can be read on any chat background.
+    private func say(_ text: String) {
+        let note = UILabel()
+        note.text = text
+        note.font = .systemFont(ofSize: 14, weight: .semibold)
+        note.textColor = .white
+        note.textAlignment = .center
+        note.adjustsFontSizeToFitWidth = true
+        note.minimumScaleFactor = 0.7
+        note.backgroundColor = UIColor(red: 0, green: 0.408, blue: 0.812, alpha: 1)
+        note.layer.cornerRadius = 15
+        note.layer.cornerCurve = .continuous
+        note.clipsToBounds = true
+        self.note = note
+        self.addSubview(note)
+        self.placeNote()
+        self.turn(left: true)
+        self.began = nil
+        if !UIAccessibility.isReduceMotionEnabled {
+            note.alpha = 0
+            UIView.animate(withDuration: 0.2, delay: 0, options: .curveEaseOut) {
+                note.alpha = 1
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + PingoChatPet.noteTime) { [weak self, weak note] in
+            guard let self, let note, self.note === note else {
+                return
+            }
+            self.hush()
+            self.refresh()
+        }
+    }
+
+    private func placeNote() {
+        guard let note = self.note else {
+            return
+        }
+        let end = self.walk + 6, width = min(ceil(note.intrinsicContentSize.width) + 24, end)
+        note.frame = CGRect(x: end - width, y: floor((PingoChatPet.height - 30) / 2) - 4, width: width, height: 30)
+    }
+
+    private func hush() {
+        guard let note = self.note else {
+            return
+        }
+        self.note = nil
+        self.turn(left: false)
+        UIView.animate(withDuration: 0.15, animations: {
+            note.alpha = 0
+        }, completion: { _ in
+            note.removeFromSuperview()
+        })
+    }
+
+    private func turn(left: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        self.sprite.transform = CATransform3DMakeScale(left ? -1 : 1, 1, 1)
+        CATransaction.commit()
+    }
 
     /// How tall he is above the field.
     public static var height: CGFloat {
@@ -90,6 +180,7 @@ public final class PingoChatPet: UIView {
             self.sprite.bounds = CGRect(origin: .zero, size: size)
             self.sprite.position = CGPoint(x: walk + size.width / 2, y: size.height)
             CATransaction.commit()
+            self.placeNote()
             self.life = .none
         }
         self.refresh()
@@ -114,7 +205,18 @@ public final class PingoChatPet: UIView {
         if self.isHidden || self.window == nil || ProcessInfo.processInfo.thermalState == .critical {
             life = .none
         } else {
-            life = UIAccessibility.isReduceMotionEnabled ? .still : .moving
+            if !self.isAlwaysThere {
+                let version = PingoUpdate.found
+                self.accessibilityElementsHidden = version == nil
+                self.isAccessibilityElement = version != nil
+                self.accessibilityTraits = .button
+                self.accessibilityLabel = "Пинго: вышло обновление"
+                // Only when he comes on screen, so he never jumps to another place.
+                if self.life == .none && self.note == nil && self.sprite.animation(forKey: "life") == nil && PingoUpdate.takeReminder() {
+                    self.say("Обнови меня")
+                }
+            }
+            life = UIAccessibility.isReduceMotionEnabled || self.note != nil ? .still : .moving
         }
         guard life != self.life || (life != .none && self.sprite.animation(forKey: "life") == nil) else {
             return
@@ -122,6 +224,7 @@ public final class PingoChatPet: UIView {
         self.life = life
         switch life {
         case .none:
+            self.hush()
             self.sprite.removeAllAnimations()
         case .still:
             self.sprite.add(self.resting(), forKey: "life")

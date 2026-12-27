@@ -160,7 +160,7 @@ pub unsafe extern "C" fn pingo_reply_get(h: *const Pingo, i: usize, out: *mut u8
     unsafe { with(h, 0, |s| s.replies.items().get(i).map_or(0, |t| give(t, out, cap))) }
 }
 
-/// `facts`: 1 secret chat, 2 disappearing, 4 deleted by this user, 8 chat with auto-delete.
+/// `facts`: 1 secret chat, 2 disappearing, 8 chat with auto-delete.
 #[no_mangle]
 pub unsafe extern "C" fn pingo_deleted_should_keep(h: *const Pingo, facts: u32) -> bool {
     unsafe { with(h, false, |s| deleted::should_keep(s.keep_deleted, facts)) }
@@ -242,4 +242,10 @@ pub unsafe extern "C" fn pingo_stories_allow_capture(h: *const Pingo, facts: u32
 #[no_mangle]
 pub unsafe extern "C" fn pingo_protected_allow(h: *const Pingo, facts: u32) -> bool {
     unsafe { with(h, false, |s| protected::allow(s.ignore_protected, facts)) }
+}
+
+/// About when the account with this number was made: year * 100 + month, or 0 when that cannot be told.
+#[no_mangle]
+pub extern "C" fn pingo_account_made(id: i64) -> i32 {
+    crate::age::made(id).map_or(0, |(year, month)| year * 100 + month)
 }

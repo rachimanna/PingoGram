@@ -1,5 +1,6 @@
 //! PingoGram feature logic. Swift draws, Rust decides.
 #![deny(unsafe_op_in_unsafe_fn)]
+pub mod age;
 pub mod deleted;
 pub mod ffi;
 pub mod filter;

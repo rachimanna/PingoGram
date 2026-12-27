@@ -27,7 +27,7 @@ fn filter(rules: &[&str]) -> WordFilter { let mut f = WordFilter::default(); for
 }
 #[test] fn deleted_respects_privacy() {
     assert!(should_keep(true, 0) && !should_keep(false, 0));
-    for f in [fact::SECRET_CHAT, fact::DISAPPEARING, fact::DELETED_BY_ME, fact::AUTO_DELETE] { assert!(!should_keep(true, f)); }
+    for f in [fact::SECRET_CHAT, fact::DISAPPEARING, fact::AUTO_DELETE] { assert!(!should_keep(true, f)); }
 }
 #[test] fn deleted_makes_room() {
     let mut d = DeletedLog::default(); let k = |id| Key { peer: 1, space: 0, id };
@@ -154,4 +154,11 @@ fn sample() -> State {
     let rust = names(concat!(include_str!("../src/ffi.rs"), include_str!("../src/voice/ffi.rs")), "extern \"C\" fn pingo_");
     let header = names(include_str!("../include/pingo_core.h"), ");");
     assert!(!rust.is_empty()); assert_eq!(rust, header);
+}
+#[test] fn account_age() {
+    use pingo_core::age::made;
+    assert_eq!((made(0), made(-5)), (None, None));
+    assert_eq!((made(1), made(500_000_000), made(7_000_000_000), made(i64::MAX)), (Some((2013, 8)), Some((2018, 1)), Some((2024, 4)), Some((2026, 9))));
+    let mut last = (0, 0);
+    for id in (1..90_000).map(|i| i * 100_003) { let now = made(id).unwrap(); assert!(now >= last && (1..=12).contains(&now.1)); last = now; }
 }

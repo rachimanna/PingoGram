@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - overlay/files/submodules/PingoGram/Sources/PingoUpdateScreen.swift
+      - overlay/files/submodules/PingoGram/Sources/PingoChatPet.swift
       - ci/look/**
       - .github/workflows/look.yml
 
@@ -42,9 +43,11 @@ jobs:
           plutil -insert CFBundleVersion -string 1 "$APP/Info.plist"
           plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
           plutil -insert UILaunchScreen -json '{}' "$APP/Info.plist"
-          # The screen needs no functions of the core, so they may stay missing.
-          xcrun -sdk iphonesimulator swiftc -parse-as-library -module-name PingoGram -target "$(uname -m)-apple-ios16.0-simulator" \
-            -I "$M/core" -I "$M/sqlcipher" -Xlinker -undefined -Xlinker dynamic_lookup "$SOURCES"/*.swift ci/look/Look.swift -o "$APP/Look"
+          rustup target add aarch64-apple-ios-sim
+          cargo rustc --manifest-path core/Cargo.toml --release --lib --crate-type staticlib --target aarch64-apple-ios-sim
+          # The screens need no message store, so its functions may stay missing.
+          xcrun -sdk iphonesimulator swiftc -parse-as-library -module-name PingoGram -target "arm64-apple-ios16.0-simulator" \
+            -I "$M/core" -I "$M/sqlcipher" -Xlinker -undefined -Xlinker dynamic_lookup "$SOURCES"/*.swift ci/look/Look.swift core/target/aarch64-apple-ios-sim/release/libpingo_core.a -o "$APP/Look"
           codesign --force --sign - "$APP"
       - name: Pictures
         run: |
@@ -57,9 +60,9 @@ jobs:
             id=$(xcrun simctl create look "$type" "$RUNTIME")
             xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
             xcrun simctl install "$id" "$RUNNER_TEMP/Look.app"
-            for kind in light dark down short large; do
-              if [ "$kind" = down ] || [ "$kind" = short ]; then xcrun simctl ui "$id" appearance light; elif [ "$kind" = large ]; then xcrun simctl ui "$id" appearance light; xcrun simctl ui "$id" content_size accessibility-large; else xcrun simctl ui "$id" appearance "$kind"; fi
-              xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "$kind"; sleep 6
+            for kind in light down pet petdark; do
+              if [ "$kind" = petdark ]; then xcrun simctl ui "$id" appearance dark; else xcrun simctl ui "$id" appearance light; fi
+              xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "${kind%dark}"; sleep 5
               xcrun simctl io "$id" screenshot "$RUNNER_TEMP/out/${type##*.}-$kind.png"
             done
             xcrun simctl shutdown "$id"

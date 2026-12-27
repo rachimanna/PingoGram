@@ -1,10 +1,9 @@
 // How people install. When the signed build is ready, put the address of its manifest here:
 // then the button asks iPhone to install at once. Until then it offers the other ways.
 const MANIFEST = '';
-const FILE = 'https://github.com/rachimanna/PingoGram/releases/latest/download/PingoGram.ipa';
-const TIPA = FILE.replace('.ipa', '.tipa');
+const FILE = new URL('PingoGram.ipa', location.href).href;
 const WAYS = [['ESign', 'esign://install?url=' + FILE], ['Scarlet', 'scarlet://install=' + FILE], ['AltStore', 'altstore://install?url=' + FILE],
-  ['SideStore', 'sidestore://install?url=' + FILE], ['TrollStore', 'apple-magnifier://install?url=' + TIPA], ['Скачать файл', FILE]];
+  ['SideStore', 'sidestore://install?url=' + FILE], ['TrollStore', 'apple-magnifier://install?url=' + FILE], ['Скачать файл', FILE]];
 
 const $ = s => document.querySelector(s), all = s => document.querySelectorAll(s);
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -42,7 +41,7 @@ const VOICES = [
   ['Женские', [['alina', 'Алина', 'мягкий'], ['vera', 'Вера', 'низкий'], ['sonya', 'Соня', 'звонкий']]],
   ['Мужские', [['maxim', 'Максим', 'ровный'], ['boris', 'Борис', 'бас'], ['timur', 'Тимур', 'молодой']]],
   ['Дети и пожилые', [['malysh', 'Малыш', 'тонкий'], ['babushka', 'Бабушка', 'с дрожью'], ['dedushka', 'Дедушка', 'неторопливый']]],
-  ['Персонажи', [['geliy', 'Гелий', 'из шарика'], ['monstr', 'Монстр', 'рычит'], ['demon', 'Демон', 'из глубины'], ['robot', 'Робот', 'железный'], ['prishelec', 'Пришелец', 'не отсюда'], ['racia', 'Рация', 'с помехами']]]];
+  ['Персонажи', [['anime', 'Аниме', 'звонкая девочка'], ['geliy', 'Гелий', 'из шарика'], ['monstr', 'Монстр', 'рычит'], ['demon', 'Демон', 'из глубины'], ['robot', 'Робот', 'железный'], ['prishelec', 'Пришелец', 'не отсюда'], ['racia', 'Рация', 'с помехами']]]];
 $('#groups').innerHTML = VOICES.map(([title, list]) => `<div><h3>${title}</h3><div>${list.map(([id, name, how]) =>
   `<button class="v" data-v="${id}" aria-pressed="false"><svg viewBox="0 0 38 38" aria-hidden="true"><path class="play" d="M14 10.5v17a1 1 0 0 0 1.5.9l13.500-8.500a1 1 0 0 0 0-1.700L15.500 9.600a1 1 0 0 0-1.500.9z"/><path class="stop" d="M12 11h5v16h-5zM21 11h5v16h-5z"/></svg><div><b>${name}</b><span>${how}</span></div><i></i></button>`).join('')}</div></div>`).join('');
 const audio = new Audio();

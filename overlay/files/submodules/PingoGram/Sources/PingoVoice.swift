@@ -230,6 +230,7 @@ public enum PingoVoiceCall {
 
     /// At launch.
     public static func start() {
+        PingoVoiceNet.shared.start()
         self.refresh()
         if let voice = PingoVoice.current, pingo_voice_needs_network(voice.rawValue) {
             PingoVoiceNet.shared.prepare()

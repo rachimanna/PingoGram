@@ -35,7 +35,7 @@ public enum PingoSeal: UInt32, CaseIterable {
 
     /// The line under the profile. Telegram's own check mark has none.
     public var note: String? {
-        return self == .check ? nil : "Аккаунт верифицирован организацией «\(self.title)»."
+        return self == .check ? nil : "Этот аккаунт верифицирован организацией «\(self.title)»."
     }
 
     private var file: String {

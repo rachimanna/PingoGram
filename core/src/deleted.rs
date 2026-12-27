@@ -1,4 +1,4 @@
-//! Which messages stay "under the ice" after the other person deletes them.
+//! Which messages stay "under the ice" after they are deleted, by the other person or by this user.
 //! Only ids and times live here. The text stays in Telegram's own database.
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -10,8 +10,6 @@ pub mod fact {
     pub const SECRET_CHAT: u32 = 1;
     /// Self-destructing or view-once.
     pub const DISAPPEARING: u32 = 2;
-    /// Deleted by this user, on any of their devices.
-    pub const DELETED_BY_ME: u32 = 4;
     /// The chat has auto-delete switched on.
     pub const AUTO_DELETE: u32 = 8;
 }
@@ -38,7 +36,7 @@ struct List {
 
 /// Anything the sender meant to vanish really does vanish.
 pub fn should_keep(enabled: bool, facts: u32) -> bool {
-    enabled && facts & (fact::SECRET_CHAT | fact::DISAPPEARING | fact::DELETED_BY_ME | fact::AUTO_DELETE) == 0
+    enabled && facts & (fact::SECRET_CHAT | fact::DISAPPEARING | fact::AUTO_DELETE) == 0
 }
 
 impl DeletedLog {

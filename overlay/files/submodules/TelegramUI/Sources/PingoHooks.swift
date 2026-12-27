@@ -14,14 +14,13 @@ func pingoConnect() {
     PingoAssets.url = { name, type in
         return getAppBundle().path(forResource: name, ofType: type).map { URL(fileURLWithPath: $0) }
     }
-    PingoDeletedMessages.current = PingoDeletedMessages(shouldKeep: { isSecretChat, isDisappearing, isMine, isAutoDelete in
+    PingoDeletedMessages.current = PingoDeletedMessages(shouldKeep: { isSecretChat, isDisappearing, isAutoDelete in
         guard let core = PingoCore.shared else {
             return false
         }
         var facts: PingoCore.DeletionFacts = []
         if isSecretChat { facts.insert(.secretChat) }
         if isDisappearing { facts.insert(.disappearing) }
-        if isMine { facts.insert(.deletedByMe) }
         if isAutoDelete { facts.insert(.autoDelete) }
         return core.shouldKeepDeleted(facts)
     }, mark: { account, peer, namespace, id, time in

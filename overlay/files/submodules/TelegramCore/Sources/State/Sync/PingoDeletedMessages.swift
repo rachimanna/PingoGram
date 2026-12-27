@@ -1,11 +1,11 @@
 import Foundation
 import Postbox
 
-/// How PingoGram decides about a message somebody else deleted. The app fills this in at launch: this framework does not
+/// How PingoGram decides about a deleted message. The app fills this in at launch: this framework does not
 /// link PingoGram itself, which would give it a second copy of the settings.
 public struct PingoDeletedMessages {
     /// Whether to keep a message with these properties.
-    public let shouldKeep: (_ isSecretChat: Bool, _ isDisappearing: Bool, _ isMine: Bool, _ isAutoDelete: Bool) -> Bool
+    public let shouldKeep: (_ isSecretChat: Bool, _ isDisappearing: Bool, _ isAutoDelete: Bool) -> Bool
     /// Writes down that it was deleted. Returns an older message that has to go to make room.
     public let mark: (_ account: Int64, _ peer: Int64, _ namespace: Int32, _ id: Int32, _ time: Int32) -> (peer: Int64, namespace: Int32, id: Int32)?
 
@@ -17,7 +17,7 @@ public struct PingoDeletedMessages {
     public let forget: (_ account: Int64, _ peer: Int64, _ namespace: Int32, _ id: Int32) -> Void
 
     public init(
-        shouldKeep: @escaping (Bool, Bool, Bool, Bool) -> Bool,
+        shouldKeep: @escaping (Bool, Bool, Bool) -> Bool,
         mark: @escaping (Int64, Int64, Int32, Int32, Int32) -> (peer: Int64, namespace: Int32, id: Int32)?,
         isMarked: @escaping (Int64, Int64, Int32, Int32) -> Bool,
         marked: @escaping (Int64, Int64) -> [(namespace: Int32, id: Int32)],
@@ -57,7 +57,19 @@ func pingoKeepsMissing(_ id: MessageId, transaction: Transaction, mediaBox: Medi
     return pingoIsKept(id, mediaBox: mediaBox) || pingoKeep([id], transaction: transaction, mediaBox: mediaBox).contains(id)
 }
 
-/// The user removed these messages: nothing about them is remembered.
+/// The user's own messages out of the ones they are deleting: these stay too, marked. One that is marked already goes for
+/// good this time.
+func pingoKeepOwn(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox) -> Set<MessageId> {
+    let own = ids.filter { id in
+        guard !pingoIsKept(id, mediaBox: mediaBox) else {
+            return false
+        }
+        return transaction.getMessage(id).map { !$0.flags.contains(.Incoming) } == true
+    }
+    return own.isEmpty ? [] : pingoKeep(own, transaction: transaction, mediaBox: mediaBox)
+}
+
+/// These messages are gone: nothing about them is remembered.
 func pingoForget(_ ids: [MessageId], mediaBox: MediaBox) {
     guard let rules = PingoDeletedMessages.current else {
         return
@@ -97,10 +109,13 @@ func pingoKeep(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox)
         guard id.namespace == Namespaces.Message.Cloud, let message = transaction.getMessage(id), !message.media.contains(where: { $0 is TelegramMediaAction }) else {
             continue
         }
-        let isMine = !message.flags.contains(.Incoming)
+        // Saved Messages: the user is the only reader there, so what they delete is meant to go.
+        if message.author?.id == id.peerId, !message.flags.contains(.Incoming), id.peerId.namespace == Namespaces.Peer.CloudUser {
+            continue
+        }
         let isAutoDelete = message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute })
         let isDisappearing = message.attributes.contains(where: { $0 is AutoclearTimeoutMessageAttribute })
-        guard rules.shouldKeep(id.peerId.namespace == Namespaces.Peer.SecretChat, isDisappearing, isMine, isAutoDelete) else {
+        guard rules.shouldKeep(id.peerId.namespace == Namespaces.Peer.SecretChat, isDisappearing, isAutoDelete) else {
             continue
         }
         kept.insert(id)

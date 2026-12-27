@@ -44,6 +44,7 @@ CONTENT = "submodules/TelegramUI/Sources/ChatControllerContentData.swift"
 STORY = "submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/"
 ITEMS = "submodules/TelegramUI/Components/Chat/"
 CHAT_SEARCH = "submodules/ChatListUI/Sources/ChatListSearchContainerNode.swift"
+ICLOUD = "submodules/ICloudResources/Sources/ICloudResources.swift"
 
 # (file, old text, new text, how many times the old text occurs)
 EDITS = [
@@ -286,11 +287,30 @@ EDITS = [
     (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "import TelegramCore\n", "import TelegramCore\nimport PingoGram\n", 1),
     (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "        case managedBot\n", "        case managedBot\n        case pingo(PingoSeal)\n", 1),
     (OLD + "ListItems/PeerInfoScreenCommentItem.swift", "ManagedBotInlineTextIcon\")?.withRenderingMode(.alwaysTemplate)\n", "ManagedBotInlineTextIcon\")?.withRenderingMode(.alwaysTemplate)\n                case let .pingo(seal):\n                    iconView.image = seal.image(size: 15.0)\n", 1),
-    (OLD + "PeerInfoProfileItems.swift", "                if let verification = (data.cachedData as? CachedUserData)?.verification {\n",
-     """                if isMyProfile, user.id == context.account.peerId, let seal = PingoSeal.shown, let note = seal.note {
-                    items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemVerification, icon: .pingo(seal), text: note))
-                } else if let verification = (data.cachedData as? CachedUserData)?.verification {
+    (OLD + "PeerInfoProfileItems.swift", "        if !isMyProfile {\n            if !data.isContact, user.botInfo == nil {\n",
+     """        if isMyProfile, user.id == context.account.peerId, let seal = PingoSeal.shown, let note = seal.note {
+            items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemVerification, icon: .pingo(seal), text: note))
+        }
+        
+        // In every person's profile: about when the account was made, and its number.
+        let pingoNumber = "\\(user.id.id._internalGetInt64Value())"
+        var pingoMade: (label: String, text: String)?
+        if let date = (data.cachedData as? CachedUserData)?.peerStatusSettings?.registrationDate?.split(separator: ".").compactMap({ Int32($0) }), date.count == 2, (1 ... 12).contains(date[0]) {
+            // Telegram itself names the month for people who write first.
+            pingoMade = ("Создан", stringForMonth(strings: presentationData.strings, month: date[0] - 1, ofYear: date[1] - 1900))
+        } else if let date = PingoCore.accountMade(user.id.id._internalGetInt64Value()) {
+            pingoMade = ("Создан примерно", stringForMonth(strings: presentationData.strings, month: Int32(date.month - 1), ofYear: Int32(date.year - 1900)))
+        }
+        items[.pingoAccount]!.append(PingoAccountItem(id: 0, made: pingoMade, number: pingoNumber, copy: {
+            UIPasteboard.general.string = pingoNumber
+            interaction.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: "ID скопирован"), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .current)
+        }))
+        
+        if !isMyProfile {
+            if !data.isContact, user.botInfo == nil {
 """, 1),
+    (OLD + "PeerInfoProfileItems.swift", "    case peerInfo\n    case agentProviders\n", "    case peerInfo\n    case pingoAccount\n    case agentProviders\n", 1),
+    (OLD + "PeerInfoProfileItems.swift", "import WebUI\n", "import WebUI\nimport UndoUI\n", 1),
     (NEW + "ProfileSnapshotAdapter.swift", "        self.hasVerification = cachedUserData?.verification != nil\n", "        self.hasVerification = cachedUserData?.verification != nil || (isMyProfile && PingoSeal.shown?.note != nil)\n", 1),
     (NEW + "ProfileScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),
     (NEW + "ProfileScreenComponent.swift", "                        footer = ProfileScreenComponent.peerVerification(component.data?.cachedData).flatMap { .verification($0) }\n",
@@ -1069,7 +1089,21 @@ public class ChatMessageBackground: ASDisplayNode {
         }
         pet.update(width: frame.width, isBusy: isBusy)
     }
+
+    /// He stands outside of this panel, where touches belong to the chat.
+    public func pingoHit(_ point: CGPoint) -> UIView? {
+        return self.pingoPet.flatMap { $0.hitTest(self.view.convert(point, to: $0), with: nil) }
+    }
 """, 1),
+    (CHAT, "        return nil\n    }\n    \n    @objc func topDimNodeTapGesture(", """        // While an update is out a tap on Pingo opens it. The buttons at the edge come first.
+        if let textInputPanelNode = self.textInputPanelNode, self.inputPanelNode === textInputPanelNode, let pingo = textInputPanelNode.pingoHit(self.view.convert(point, to: textInputPanelNode.view)), self.navigateButtons.hitTest(self.view.convert(point, to: self.navigateButtons.view), with: event) == nil {
+            return pingo
+        }
+        
+        return nil
+    }
+    
+    @objc func topDimNodeTapGesture(""", 1),
     (INPUT + "Sources/ChatTextInputPanelNode.swift", "        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)\n",
      """        transition.updateFrame(view: self.textInputContainerBackgroundView, frame: textInputContainerBackgroundFrame)
         self.updatePingo(field: textInputContainerBackgroundFrame, isBusy: isRecording || isAgentLayout || !interfaceState.inputQueryResults.isEmpty, transition: transition)
@@ -1312,6 +1346,49 @@ void pingoSetVoiceFilter(void (* _Nullable filter)(int16_t * _Nullable samples, 
 
     private func contextMenuAudioItems() -> [ContextMenuItem] {
 """, 1),
+
+    # --- The user's own deleted messages stay visible too
+    (CORE + "TelegramEngine/Messages/DeleteMessagesInteractively.swift", "    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\\.messageId))\n    \n    stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\\.messageId))\n",
+     """    // Not when this removes a message whose sending was cancelled: nobody was meant to see it.
+    let pingoKept = removeIfPossiblyDelivered ? pingoKeepOwn(messageIds.map(\\.messageId), transaction: transaction, mediaBox: postbox.mediaBox) : []
+    let pingoGone = messageIds.map(\\.messageId).filter { !pingoKept.contains($0) }
+    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: pingoGone)
+    
+    stateManager?.notifyDeletedMessages(messageIds: pingoGone)
+""", 1),
+    ("submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift", "import AlertCheckComponent\n", "import AlertCheckComponent\nimport PingoGram\n", 1),
+    ("submodules/TelegramUI/Sources/ChatControllerAdminBanUsers.swift", """            if value == .commit {
+                let _ = self.context.engine.messages.deleteMessagesInteractively(messageIds: Array(messageIds), type: type).startStandalone()
+""", """            if value == .commit {
+                let _ = (self.context.engine.messages.deleteMessagesInteractively(messageIds: Array(messageIds), type: type)
+                |> deliverOnMainQueue).startStandalone(completed: { [weak self] in
+                    guard let self else {
+                        return
+                    }
+                    // Hidden while the deletion could be undone. The ones that stay, marked as deleted, come back.
+                    let account = self.context.account.id.int64
+                    self.chatDisplayNode.historyNode.ignoreMessageIds = self.chatDisplayNode.historyNode.ignoreMessageIds.filter { id in
+                        return PingoCore.shared?.deletionTime(account: account, peer: id.peerId.toInt64(), space: id.namespace, id: id.id) == nil
+                    }
+                })
+""", 1),
+    # --- An answer to a deleted message quotes it
+    (CORE + "PendingMessages/EnqueueMessage.swift", "    outer: for (transformedMedia, message) in messages {\n", "    outer: for (transformedMedia, message) in pingoQuoteDeleted(messages, peerId: peerId, account: account, transaction: transaction) {\n", 1),
+    # --- Videos and files that did not open or did not send
+    # The data folder has a space in its path: as a web address that is not valid, and never was a file.
+    ("submodules/TelegramUniversalVideoContent/Sources/PlatformVideoContent.swift", "AVPlayerItem(url: URL(string: postbox.mediaBox.completedResourcePath(file.media.resource, pathExtension: \"mov\") ?? \"\")!)", "AVPlayerItem(url: URL(fileURLWithPath: postbox.mediaBox.completedResourcePath(file.media.resource, pathExtension: \"mov\") ?? \"\"))", 1),
+    # iOS answers false for a file that needs no permission, such as one it copied into the app. Whether the file can be
+    # read shows when it is read.
+    (ICLOUD, "        guard url.startAccessingSecurityScopedResource() else {\n            return nil\n        }\n        \n        guard let urlData",
+     "        let pingoHasScope = url.startAccessingSecurityScopedResource()\n        defer {\n            if pingoHasScope {\n                url.stopAccessingSecurityScopedResource()\n            }\n        }\n        \n        guard let urlData", 1),
+    # The observer listened to a wrapper instead of the query, so a file still in iCloud was waited for without end.
+    (ICLOUD, "NSNotification.Name.NSMetadataQueryDidFinishGathering, object: query, queue", "NSNotification.Name.NSMetadataQueryDidFinishGathering, object: query.query, queue", 1),
+    (ICLOUD, "                guard let metadataItem = query.query.results.first as? NSMetadataItem else {\n                    query.query.enableUpdates()\n                    return\n", "                guard let metadataItem = query.query.results.first as? NSMetadataItem else {\n                    query.query.stop()\n                    subscriber.putNext(descriptionWithUrl(url))\n                    subscriber.putCompletion()\n                    return\n", 1),
+    (ICLOUD, "        )\n        \n        url.stopAccessingSecurityScopedResource()\n        \n        return result\n", "        )\n        \n        return result\n", 1),
+    (ICLOUD, "        guard url.startAccessingSecurityScopedResource() else {\n            subscriber.putCompletion()\n            return EmptyDisposable\n        }\n", "        let pingoHasScope = url.startAccessingSecurityScopedResource()\n", 1),
+    (ICLOUD, "ICloudFileResourceCopyItem(url: url)", "ICloudFileResourceCopyItem(url: url, pingoHasScope: pingoHasScope)", 1),
+    (ICLOUD, "    private let url: URL\n    \n    init(url: URL) {\n        self.url = url\n", "    private let url: URL\n    private let pingoHasScope: Bool\n    \n    init(url: URL, pingoHasScope: Bool) {\n        self.url = url\n        self.pingoHasScope = pingoHasScope\n", 1),
+    (ICLOUD, "    deinit {\n        self.url.stopAccessingSecurityScopedResource()\n", "    deinit {\n        if self.pingoHasScope {\n            self.url.stopAccessingSecurityScopedResource()\n        }\n", 1),
 ]
 
 APPEND = {

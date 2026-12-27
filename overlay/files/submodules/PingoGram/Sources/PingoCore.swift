@@ -36,7 +36,6 @@ public final class PingoCore: @unchecked Sendable {
         public init(rawValue: UInt32) { self.rawValue = rawValue }
         public static let secretChat = DeletionFacts(rawValue: 1)
         public static let disappearing = DeletionFacts(rawValue: 2)
-        public static let deletedByMe = DeletionFacts(rawValue: 4)
         public static let autoDelete = DeletionFacts(rawValue: 8)
     }
 
@@ -292,6 +291,14 @@ public final class PingoCore: @unchecked Sendable {
 
     public func moveReply(from: Int, to: Int) -> Bool {
         return self.changed(from >= 0 && to >= 0 && pingo_reply_move(self.handle, from, to))
+    }
+
+    // MARK: Accounts
+
+    /// About when the account with this number was made.
+    public static func accountMade(_ id: Int64) -> (year: Int, month: Int)? {
+        let made = Int(pingo_account_made(id))
+        return made > 0 ? (made / 100, made % 100) : nil
     }
 
     // MARK: Deleted messages

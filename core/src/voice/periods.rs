@@ -152,7 +152,8 @@ impl Weaver {
             for i in -half..=half {
                 let place = middle + i;
                 if place < 0 { continue }
-                let from = mark as f32 - p.start as f32 + i as f32 * throat;
+                // Counted from the start of what is kept: a long call has more samples than such a number can tell apart.
+                let from = (mark as i64 - p.start as i64) as f32 + i as f32 * throat;
                 if from < 0.0 { continue }
                 let k = from as usize; let mix = from - k as f32;
                 let (a, b) = (p.x.get(k).copied().unwrap_or(0.0), p.x.get(k + 1).copied().unwrap_or(0.0));

@@ -1,6 +1,10 @@
 import CoreML
 import Foundation
 import PingoCoreC
+#if canImport(UIKit)
+import os
+import UIKit
+#endif
 
 /// The two networks behind the living voices: one draws the new voice, the other hears who is speaking. They take
 /// memory only while someone talks, and a phone that is too slow for them never uses them.
@@ -31,6 +35,89 @@ final class PingoVoiceNet: @unchecked Sendable {
     private var networks: PingoVoiceWorker?
     private var lateJobs = 0
     private var pace: UInt32 = 0
+    /// iOS closes an app that keeps the processor busy in the background, and one that takes too much memory anywhere.
+    /// The voice gets simpler before that.
+    private var isInBackground = false
+    private var watch: (time: TimeInterval, busy: TimeInterval)?
+    private static let watchTime: TimeInterval = 8, mostBusy = 0.55, room = 160 << 20
+    private var guards: [NSObjectProtocol] = []
+
+    /// At launch, on the main thread.
+    func start() {
+        #if canImport(UIKit)
+        guard self.guards.isEmpty else {
+            return
+        }
+        let center = NotificationCenter.default
+        func on(_ name: Notification.Name, _ act: @escaping @Sendable (PingoVoiceNet) -> Void) {
+            self.guards.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                if let self {
+                    act(self)
+                }
+            })
+        }
+        on(UIApplication.didEnterBackgroundNotification) { $0.set(background: true) }
+        on(UIApplication.willEnterForegroundNotification) { $0.set(background: false) }
+        on(UIApplication.didReceiveMemoryWarningNotification) { $0.makeRoom() }
+        #endif
+    }
+
+    private func set(background: Bool) {
+        self.lock.lock()
+        self.isInBackground = background
+        self.watch = nil
+        self.lock.unlock()
+    }
+
+    private func makeRoom() {
+        self.loading.async {
+            guard self.state == .ready else {
+                return
+            }
+            NSLog("PingoGram: the voice networks go, memory is short")
+            self.set(.unfit, again: 120)
+            self.working.lock()
+            self.networks = nil
+            self.working.unlock()
+        }
+    }
+
+    /// Before the networks are loaded: they need about a hundred megabytes for a moment.
+    private var hasRoom: Bool {
+        #if os(iOS)
+        let free = os_proc_available_memory()
+        return free == 0 || free > PingoVoiceNet.room
+        #else
+        return true
+        #endif
+    }
+
+    /// How long all threads of the app worked, in seconds.
+    private static var busy: TimeInterval {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return TimeInterval(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) + TimeInterval(usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) / 1_000_000
+    }
+
+    /// Looks every few seconds of a call in the background. True when the app has to work less.
+    private func isTooBusy(_ now: TimeInterval) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard self.isInBackground else {
+            return false
+        }
+        guard let last = self.watch else {
+            self.watch = (now, PingoVoiceNet.busy)
+            return false
+        }
+        guard now - last.time > PingoVoiceNet.watchTime else {
+            return false
+        }
+        let busy = PingoVoiceNet.busy
+        self.watch = (now, busy)
+        return (busy - last.busy) / (now - last.time) > PingoVoiceNet.mostBusy
+    }
+
     /// Where the networks are; a test puts them elsewhere.
     var folder = Bundle.main.bundleURL
 
@@ -94,6 +181,11 @@ final class PingoVoiceNet: @unchecked Sendable {
             self.set(.unfit)
             return
         }
+        guard self.hasRoom else {
+            NSLog("PingoGram: no memory for the voice networks")
+            self.set(.unfit, again: 60)
+            return
+        }
         guard let networks = PingoVoiceNetworks(folder: self.folder) else {
             self.set(.unfit, again: 30)
             return
@@ -153,6 +245,10 @@ final class PingoVoiceNet: @unchecked Sendable {
         }
         self.working.lock()
         defer { self.working.unlock() }
+        // A call goes on with the pitch alone, and it is told so at once.
+        if voice == nil && self.networks == nil {
+            return false
+        }
         let worker = self.networks ?? PingoVoiceWorker()
         while true {
             let started = ProcessInfo.processInfo.systemUptime
@@ -167,11 +263,13 @@ final class PingoVoiceNet: @unchecked Sendable {
                 continue
             }
             // A hot or busy phone gets longer pieces first, and a voice without the networks only when that is not enough.
+            let isTooBusy = self.isTooBusy(ended)
             self.lateJobs = ended - started > PingoVoiceNet.slowest[Int(self.pace)] ? self.lateJobs + 1 : 0
-            if self.lateJobs >= 6 {
+            if self.lateJobs >= 6 || isTooBusy {
                 self.lateJobs = 0
                 if self.pace == 0 {
-                    self.speed = ended - started
+                    // Not again in this call: the speed is measured anew when the networks are loaded anew.
+                    self.speed = .infinity
                     return false
                 }
                 self.pace -= 1

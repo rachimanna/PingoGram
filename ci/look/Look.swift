@@ -11,6 +11,10 @@ final class Look: UIResponder, UIApplicationDelegate {
         if isShort {
             news = nil
         }
+        if CommandLine.arguments.contains("pet") {
+            self.showPet()
+            return true
+        }
         let window = UIWindow(frame: UIScreen.main.bounds)
         let screen = PingoUpdateScreen(version: PingoUpdate.Version(build: 0, file: URL(string: "https://example.com")!, news: news))
         let below = UIViewController()
@@ -27,6 +31,34 @@ final class Look: UIResponder, UIApplicationDelegate {
             }
         }
         return true
+    }
+
+    /// Pingo over a message field, asking for the update that was put off.
+    private func showPet() {
+        let version = #"{"apps":[{"versions":[{"buildVersion":"99","downloadURL":"https://rachimanna.github.io/PingoGram/PingoGram.ipa"}]}]}"#
+        UserDefaults.standard.set(Data(version.utf8), forKey: "pingo.update.known")
+        UserDefaults.standard.set(99, forKey: "pingo.update.laterBuild")
+        UserDefaults.standard.set(0, forKey: "pingo.update.reminded")
+        _ = PingoCore.start(directory: NSTemporaryDirectory())
+        let window = UIWindow(frame: UIScreen.main.bounds), screen = UIViewController()
+        screen.view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.8, green: 0.87, blue: 0.79, alpha: 1) }
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        self.window = window
+        let bounds = window.bounds
+        let field = UIView(frame: CGRect(x: 56, y: bounds.height - 90, width: bounds.width - 112, height: 40))
+        field.backgroundColor = .secondarySystemBackground
+        field.layer.cornerRadius = 20
+        let pet = PingoChatPet()
+        pet.frame = CGRect(x: field.frame.minX + 8, y: field.frame.minY - PingoChatPet.height, width: field.frame.width - 16, height: PingoChatPet.height)
+        screen.view.addSubview(pet)
+        screen.view.addSubview(field)
+        pet.update(width: pet.frame.width, isBusy: false)
+        let isFound = pet.hitTest(CGPoint(x: pet.bounds.width - 35, y: 30), with: nil) === pet, isFree = pet.hitTest(CGPoint(x: 5, y: 30), with: nil) == nil
+        let words = UILabel(frame: CGRect(x: 20, y: 120, width: bounds.width - 40, height: 60))
+        words.numberOfLines = 0
+        words.text = "Нажатие на Пинго ловится: \(isFound). Рядом с ним свободно: \(isFree)"
+        screen.view.addSubview(words)
     }
 
     private func scroll(in view: UIView) {

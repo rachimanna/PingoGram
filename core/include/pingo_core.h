@@ -38,6 +38,7 @@ bool pingo_reply_remove(const Pingo *h, size_t index);
 bool pingo_reply_move(const Pingo *h, size_t from, size_t to);
 size_t pingo_reply_count(const Pingo *h);
 size_t pingo_reply_get(const Pingo *h, size_t index, uint8_t *out, size_t cap);
+int32_t pingo_account_made(int64_t id);
 bool pingo_deleted_should_keep(const Pingo *h, uint32_t facts);
 bool pingo_deleted_mark(const Pingo *h, int64_t account, int64_t peer, int32_t space, int32_t id, int32_t at, PingoKey *old);
 int32_t pingo_deleted_time(const Pingo *h, int64_t account, int64_t peer, int32_t space, int32_t id);

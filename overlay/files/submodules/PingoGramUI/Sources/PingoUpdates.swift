@@ -20,6 +20,11 @@ public final class PingoUpdateOffer: NSObject {
         self.context = context
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(self.appeared), name: UIApplication.didBecomeActiveNotification, object: nil)
+        PingoUpdate.show = { [weak self] in
+            if let version = PingoUpdate.found {
+                self?.offer(version)
+            }
+        }
         self.appeared()
     }
 
@@ -78,8 +83,8 @@ final class PingoUpdateSections {
                 })
             }, note: self.note),
             PingoSectionsPage.Section(title: "Другой способ", items: [
-                PingoSectionsPage.Item(PingoRow(title: "Скачать файл", subtitle: "Откройте его в своём приложении для установки", trailing: .link(""), opens: true), onOpen: { [weak self] in
-                    self?.open(file, name: "Safari")
+                PingoSectionsPage.Item(PingoRow(title: "Скачать с сайта", subtitle: "Потом откройте файл в своём приложении для установки", trailing: .link(""), opens: true), onOpen: { [weak self] in
+                    self?.open(version.page, name: "Safari")
                 }),
                 PingoSectionsPage.Item(PingoRow(title: self.isCopied ? "Ссылка скопирована" : "Скопировать ссылку", subtitle: "Для бота, который подписывает", trailing: .link(""), opens: true), onOpen: { [weak self] in
                     UIPasteboard.general.string = file.absoluteString
@@ -97,7 +102,7 @@ final class PingoUpdateSections {
         }
         UIApplication.shared.open(link, options: [:]) { [weak self] isOpened in
             if !isOpened {
-                self?.note = "\(name) на этом iPhone не найден. Выберите другой способ или скачайте файл."
+                self?.note = "\(name) на этом iPhone не найден. Выберите другой способ или скачайте файл с сайта."
                 self?.fill()
             }
         }
