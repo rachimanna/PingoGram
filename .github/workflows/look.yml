@@ -45,11 +45,14 @@ jobs:
           plutil -insert CFBundleVersion -string 1 "$APP/Info.plist"
           plutil -insert MinimumOSVersion -string 16.0 "$APP/Info.plist"
           plutil -insert UILaunchScreen -json '{}' "$APP/Info.plist"
+          plutil -insert UIApplicationSceneManifest -json '{"UIApplicationSupportsMultipleScenes": false, "UISceneConfigurations": {"UIWindowSceneSessionRoleApplication": [{"UISceneConfigurationName": "Look", "UISceneDelegateClassName": "LookScene"}]}}' "$APP/Info.plist"
           rustup target add aarch64-apple-ios-sim
           cargo rustc --manifest-path core/Cargo.toml --release --lib --crate-type staticlib --target aarch64-apple-ios-sim
-          # The screens need no message store, so its functions may stay missing.
+          # The screens need no message store: the system's own one and empty key functions will do.
+          printf 'int sqlite3_key(void *a, const void *b, int c) { return 1; }\nint sqlite3_key_v2(void *a, const char *b, const void *c, int d) { return 1; }\n' > "$M/key.c"
+          xcrun -sdk iphonesimulator clang -target arm64-apple-ios16.0-simulator -c "$M/key.c" -o "$M/key.o"
           xcrun -sdk iphonesimulator swiftc -parse-as-library -module-name PingoGram -target "arm64-apple-ios16.0-simulator" \
-            -I "$M/core" -I "$M/sqlcipher" -Xlinker -undefined -Xlinker dynamic_lookup "$SOURCES"/*.swift ci/look/Look.swift core/target/aarch64-apple-ios-sim/release/libpingo_core.a -o "$APP/Look"
+            -I "$M/core" -I "$M/sqlcipher" -lsqlite3 "$M/key.o" "$SOURCES"/*.swift ci/look/Look.swift core/target/aarch64-apple-ios-sim/release/libpingo_core.a -o "$APP/Look"
           codesign --force --sign - "$APP"
       - name: Pictures
         run: |
@@ -70,6 +73,11 @@ jobs:
             done
             xcrun simctl shutdown "$id"
           done
+      - name: Why it closed
+        if: always()
+        run: |
+          cd ~/Library/Logs/DiagnosticReports 2>/dev/null || exit 0
+          for f in $(ls -t | grep '^Look' | head -2); do echo "== $f"; tail -n +2 "$f" | jq -c '{exception, termination, asi, frames: [.threads[] | select(.triggered) | .frames[:14][] | .symbol]}' | cut -c1-3000; done
       # In the log, small: that is where they can be read from anywhere.
       - name: Show
         if: always()

@@ -2,24 +2,30 @@ import UIKit
 
 /// Shows one screen of ours in the simulator, so a picture of the real thing can be taken.
 @main
-final class Look: UIResponder, UIApplicationDelegate {
+final class Look: UIResponder, UIApplicationDelegate {}
+
+@objc(LookScene)
+final class LookScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else {
+            return
+        }
         var news = (try? Data(contentsOf: Bundle.main.url(forResource: "news", withExtension: "json")!)).flatMap { try? JSONDecoder().decode(PingoUpdate.News.self, from: $0) }
         let isShort = CommandLine.arguments.contains("short"), isDown = CommandLine.arguments.contains("down")
         if isShort {
             news = nil
         }
         if let kind = ["skin", "home"].first(where: CommandLine.arguments.contains) {
-            self.showPage(kind)
-            return true
+            self.showPage(kind, in: scene)
+            return
         }
         if CommandLine.arguments.contains("pet") {
-            self.showPet()
-            return true
+            self.showPet(in: scene)
+            return
         }
-        let window = UIWindow(frame: UIScreen.main.bounds)
+        let window = UIWindow(windowScene: scene)
         let screen = PingoUpdateScreen(version: PingoUpdate.Version(build: 0, file: URL(string: "https://example.com")!, news: news))
         let below = UIViewController()
         below.view.backgroundColor = .systemBackground
@@ -33,16 +39,14 @@ final class Look: UIResponder, UIApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.scroll(in: screen.view)
             }
-        }
-        return true
-    }
+        }    }
 
     /// Our settings, or the page of skins with a figure on.
-    private func showPage(_ kind: String) {
+    private func showPage(_ kind: String, in scene: UIWindowScene) {
         guard let core = PingoCore.start(directory: NSTemporaryDirectory()) else {
             return
         }
-        let window = UIWindow(frame: UIScreen.main.bounds), screen = UIViewController()
+        let window = UIWindow(windowScene: scene), screen = UIViewController()
         window.rootViewController = screen
         window.makeKeyAndVisible()
         self.window = window
@@ -65,13 +69,13 @@ final class Look: UIResponder, UIApplicationDelegate {
     }
 
     /// Pingo over a message field, asking for the update that was put off.
-    private func showPet() {
+    private func showPet(in scene: UIWindowScene) {
         let version = #"{"apps":[{"versions":[{"buildVersion":"99","downloadURL":"https://rachimanna.github.io/PingoGram/PingoGram.ipa"}]}]}"#
         UserDefaults.standard.set(Data(version.utf8), forKey: "pingo.update.known")
         UserDefaults.standard.set(99, forKey: "pingo.update.laterBuild")
         UserDefaults.standard.set(0, forKey: "pingo.update.reminded")
         _ = PingoCore.start(directory: NSTemporaryDirectory())
-        let window = UIWindow(frame: UIScreen.main.bounds), screen = UIViewController()
+        let window = UIWindow(windowScene: scene), screen = UIViewController()
         screen.view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.8, green: 0.87, blue: 0.79, alpha: 1) }
         window.rootViewController = screen
         window.makeKeyAndVisible()
