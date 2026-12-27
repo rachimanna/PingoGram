@@ -1,0 +1,215 @@
+name: Build PingoGram for Windows
+
+on:
+  push:
+    paths:
+      - desktop/**
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push waits: the libraries take hours, and a run that is cut short loses them.
+concurrency: windows
+
+jobs:
+  core:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the Rust core
+        working-directory: core
+        run: cargo test --release
+      - name: Build it as a library of its own
+        working-directory: core
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: |
+          cargo rustc --release --lib --crate-type cdylib
+          mkdir ../out
+          cp target/release/pingo_core.dll, target/release/pingo_core.dll.lib ../out/
+          cp include ../out/include -Recurse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core
+          path: out
+          retention-days: 3
+
+  libraries:
+    runs-on: windows-latest
+    timeout-minutes: 355
+    outputs:
+      done: ${{ steps.prepare.outcome == 'success' || steps.cache.outputs.cache-hit == 'true' }}
+      key: ${{ steps.key.outputs.key }}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Which libraries
+        id: key
+        shell: bash
+        run: |
+          echo "tag=$(cat desktop/TELEGRAM_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "key=win-libs-$(cat desktop/TELEGRAM_VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Are they ready
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.key }}-part-
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "C:\Program Files\LLVM", "C:\ghcup", "C:\vcpkg", "C:\Program Files\PostgreSQL", "C:\Program Files\MongoDB", "C:\hostedtoolcache\windows\Go", "C:\hostedtoolcache\windows\Ruby", "C:\hostedtoolcache\windows\PyPy" -Recurse -Force -ErrorAction SilentlyContinue
+          '{0:N1} GB free' -f ((Get-PSDrive C).Free / 1GB)
+          exit 0
+
+      - name: Get Telegram
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          git config --global user.email "build@example.com"
+          git config --global user.name "build"
+          mkdir -p /c/TBuild/Libraries /c/TBuild/ThirdParty
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules --jobs 8 --branch "${{ steps.key.outputs.tag }}" https://github.com/telegramdesktop/tdesktop.git /c/TBuild/tdesktop
+          sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
+
+      - name: Libraries
+        id: prepare
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 300
+        run: |
+          nuget sources Disable -Name "Microsoft Visual Studio Offline Packages"
+          nuget sources Add -Source https://api.nuget.org/v3/index.json
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          set CARGO_INCREMENTAL=0
+          cd /d C:\TBuild
+          call tdesktop\Telegram\build\prepare\win.bat silent
+
+      - name: Drop what only building them needed
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          du -sh /c/TBuild/Libraries /c/TBuild/ThirdParty
+          ls /c/TBuild/Libraries/win64 /c/TBuild/Libraries/win64/cache_keys || true
+          bash /c/TBuild/tdesktop/Telegram/build/libraries_prune.sh /c/TBuild/Libraries/win64 tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+          du -sh /c/TBuild/Libraries /c/TBuild/ThirdParty
+          du -sm /c/TBuild/Libraries/win64/* | sort -rn | head -15
+
+      - name: Keep them
+        if: steps.prepare.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Keep the part that is ready
+        if: steps.prepare.outcome == 'failure'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ steps.key.outputs.key }}-part-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Not everything is ready
+        if: steps.prepare.outcome == 'failure'
+        run: |
+          echo ::error::The libraries are not all built. Run again: it goes on from here.
+          exit 1
+
+  app:
+    needs: [core, libraries]
+    runs-on: windows-latest
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get Telegram
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+          mkdir -p /c/TBuild
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules --jobs 8 --branch "$(cat desktop/TELEGRAM_VERSION)" https://github.com/telegramdesktop/tdesktop.git /c/TBuild/tdesktop
+          python desktop/apply.py /c/TBuild/tdesktop
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core
+          path: C:\TBuild\core
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            C:\TBuild\Libraries
+            C:\TBuild\ThirdParty
+          key: ${{ needs.libraries.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Build
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set VS=%%i
+          call "%VS%\VC\Auxiliary\Build\vcvars64.bat" 10.0.26100.0 -vcvars_ver=14.44 || exit /b 1
+          cd /d C:\TBuild\tdesktop\Telegram
+          call configure.bat -G "Ninja Multi-Config" ^
+            -D TDESKTOP_API_ID=%TG_API_ID% ^
+            -D TDESKTOP_API_HASH=%TG_API_HASH% ^
+            -D CMAKE_CONFIGURATION_TYPES=Release ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
+            -D PINGO_CORE=C:/TBuild/core || exit /b 1
+          cmake --build ..\out --config Release --parallel --target Telegram || exit /b 1
+
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir -p PingoGram
+          ls -la /c/TBuild/tdesktop/out /c/TBuild/tdesktop/out/Release || true
+          exe=$(find /c/TBuild/tdesktop/out -maxdepth 2 -name Telegram.exe | head -1)
+          cp "$exe" PingoGram/PingoGram.exe
+          cp /c/TBuild/core/pingo_core.dll PingoGram/
+          modules="$(dirname "$exe")/modules"
+          if [ -d "$modules" ]; then cp -r "$modules" PingoGram/; fi
+
+      - name: Does it start
+        shell: pwsh
+        run: |
+          $p = Start-Process PingoGram\PingoGram.exe -ArgumentList '-workdir', "$env:RUNNER_TEMP\pingo" -PassThru
+          Start-Sleep 20
+          Get-Content "$env:RUNNER_TEMP\pingo\log.txt" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          if ($p.HasExited) { Write-Host "::error::It closed by itself, code $($p.ExitCode)"; exit 1 }
+          Stop-Process $p
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PingoGram-Windows
+          path: PingoGram
+          retention-days: 14
