@@ -26,12 +26,14 @@ final class PingoAccountItem: PeerInfoScreenItem {
 }
 
 private final class PingoAccountItemNode: PeerInfoScreenItemNode {
+    private let corners = UIImageView()
     private let card = PingoAccountView()
     private var item: PingoAccountItem?
 
     override func didLoad() {
         super.didLoad()
 
+        self.view.addSubview(self.corners)
         self.view.addSubview(self.card)
         self.card.copy = { [weak self] in
             self?.item?.copy()
@@ -47,10 +49,12 @@ private final class PingoAccountItemNode: PeerInfoScreenItemNode {
         let theme = presentationData.theme.list
         self.card.update(made: item.made, id: item.number, look: PingoAccountView.Look(
             text: theme.itemPrimaryTextColor, secondary: theme.itemSecondaryTextColor, accent: theme.itemAccentColor,
-            badge: theme.itemCheckColors.fillColor, onBadge: theme.itemCheckColors.foregroundColor, pressed: theme.itemHighlightedBackgroundColor
+            pressed: theme.itemHighlightedBackgroundColor
         ))
         let height = self.card.layout(left: 16.0 + safeInsets.left, right: width - 16.0 - safeInsets.right)
         self.card.frame = CGRect(x: 0.0, y: 0.0, width: width, height: height)
+        self.corners.image = hasCorners ? PresentationResourcesItemList.cornersImage(presentationData.theme, top: topItem == nil, bottom: bottomItem == nil, glass: true) : nil
+        self.corners.frame = CGRect(x: safeInsets.left, y: 0.0, width: width - safeInsets.left - safeInsets.right, height: height)
         return height
     }
 }

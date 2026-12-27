@@ -311,6 +311,8 @@ EDITS = [
             if !data.isContact, user.botInfo == nil {
 """, 1),
     (OLD + "PeerInfoProfileItems.swift", "    case calls\n    case personalChannel\n", "    case calls\n    case pingoAccount\n    case personalChannel\n", 1),
+    # The snow on this card sticks out of its upper edge.
+    (OLD + "PeerInfoScreenItemSectionContainerNode.swift", "        for i in 0 ..< items.count {\n            let item = items[i]\n", "        self.itemContainerNode.clipsToBounds = !(items.first is PingoAccountItem)\n        for i in 0 ..< items.count {\n            let item = items[i]\n", 1),
     (OLD + "PeerInfoProfileItems.swift", "import WebUI\n", "import WebUI\nimport UndoUI\n", 1),
     (NEW + "ProfileSnapshotAdapter.swift", "        self.hasVerification = cachedUserData?.verification != nil\n", "        self.hasVerification = cachedUserData?.verification != nil || (isMyProfile && PingoSeal.shown?.note != nil)\n", 1),
     (NEW + "ProfileScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),

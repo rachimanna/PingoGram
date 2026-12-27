@@ -109,7 +109,7 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
             card.backgroundColor = .secondarySystemGroupedBackground
             card.layer.cornerRadius = 26
             card.layer.cornerCurve = .continuous
-            card.update(made: made, id: id, look: .init(text: .label, secondary: .secondaryLabel, accent: .systemBlue, badge: .systemBlue, onBadge: .white, pressed: .systemGray5))
+            card.update(made: made, id: id, look: .init(text: .label, secondary: .secondaryLabel, accent: .systemBlue, pressed: .systemGray5))
             card.frame = CGRect(x: 16, y: y, width: width, height: card.layout(left: 16, right: width - 16))
             screen.view.addSubview(card)
             y = card.frame.maxY + 20
