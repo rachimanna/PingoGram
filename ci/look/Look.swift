@@ -21,8 +21,12 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
             self.showPage(kind, in: scene)
             return
         }
-        if CommandLine.arguments.contains("pet") {
-            self.showPet(in: scene)
+        if let kind = ["pet", "chat"].first(where: CommandLine.arguments.contains) {
+            self.showPet(in: scene, isChat: kind == "chat")
+            return
+        }
+        if CommandLine.arguments.contains("account") {
+            self.showAccounts(in: scene)
             return
         }
         let window = UIWindow(windowScene: scene)
@@ -39,7 +43,8 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 self.scroll(in: screen.view)
             }
-        }    }
+        }
+    }
 
     /// Our settings, or the page of skins with a figure on.
     private func showPage(_ kind: String, in scene: UIWindowScene) {
@@ -86,13 +91,38 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
         }
     }
 
-    /// Pingo over a message field, asking for the update that was put off.
-    private func showPet(in scene: UIWindowScene) {
+    /// The first card of a profile: an old account, a new one, one Telegram names the month for, and a long ID.
+    private func showAccounts(in scene: UIWindowScene) {
+        let window = UIWindow(windowScene: scene), screen = UIViewController()
+        screen.view.backgroundColor = .systemGroupedBackground
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        self.window = window
+        _ = PingoCore.start(directory: NSTemporaryDirectory())
+        var y: CGFloat = 120
+        let cards: [(PingoAccountView.Made?, String)] = [
+            (.init(year: 2019, month: 3, isExact: false), "812345678"), (.init(year: 2026, month: 9, isExact: false), "8412345678"),
+            (.init(year: 2014, month: 8, isExact: true), "1234567"), (nil, "777000"),
+        ]
+        for (made, id) in cards {
+            let card = PingoAccountView(), width = window.bounds.width - 32
+            card.backgroundColor = .secondarySystemGroupedBackground
+            card.layer.cornerRadius = 26
+            card.layer.cornerCurve = .continuous
+            card.update(made: made, id: id, look: .init(text: .label, secondary: .secondaryLabel, accent: .systemBlue, badge: .systemBlue, onBadge: .white, pressed: .systemGray5))
+            card.frame = CGRect(x: 16, y: y, width: width, height: card.layout(left: 16, right: width - 16))
+            screen.view.addSubview(card)
+            y = card.frame.maxY + 20
+        }
+    }
+
+    /// Pingo over a message field: asking for the update that was put off, or with his snow in a chat where it snows.
+    private func showPet(in scene: UIWindowScene, isChat: Bool) {
         let version = #"{"apps":[{"versions":[{"buildVersion":"99","downloadURL":"https://github.com/pingogram/pingogram.github.io/releases/download/build-99/PingoGram.ipa"}]}]}"#
-        UserDefaults.standard.set(Data(version.utf8), forKey: "pingo.update.known")
+        UserDefaults.standard.set(isChat ? nil : Data(version.utf8), forKey: "pingo.update.known")
         UserDefaults.standard.set(99, forKey: "pingo.update.laterBuild")
         UserDefaults.standard.set(0, forKey: "pingo.update.reminded")
-        _ = PingoCore.start(directory: NSTemporaryDirectory())
+        PingoCore.start(directory: NSTemporaryDirectory())?.set(.petSnow, on: isChat)
         let window = UIWindow(windowScene: scene), screen = UIViewController()
         screen.view.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : UIColor(red: 0.8, green: 0.87, blue: 0.79, alpha: 1) }
         window.rootViewController = screen
@@ -104,9 +134,17 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
         field.layer.cornerRadius = 20
         let pet = PingoChatPet()
         pet.frame = CGRect(x: field.frame.minX + 8, y: field.frame.minY - PingoChatPet.height, width: field.frame.width - 16, height: PingoChatPet.height)
+        if isChat {
+            let snow = PingoChatSnow(frame: CGRect(x: 0, y: 90, width: bounds.width, height: field.frame.minY - 90))
+            screen.view.addSubview(snow)
+            snow.update(size: snow.bounds.size, isDark: screen.traitCollection.userInterfaceStyle == .dark)
+        }
         screen.view.addSubview(pet)
         screen.view.addSubview(field)
         pet.update(width: pet.frame.width, isBusy: false)
+        guard !isChat else {
+            return
+        }
         let isFound = pet.hitTest(CGPoint(x: pet.bounds.width - 35, y: 30), with: nil) === pet, isFree = pet.hitTest(CGPoint(x: 5, y: 30), with: nil) == nil
         let words = UILabel(frame: CGRect(x: 20, y: 120, width: bounds.width - 40, height: 60))
         words.numberOfLines = 0

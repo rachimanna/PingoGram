@@ -88,14 +88,14 @@ public enum PingoSkin {
         guard self.waiting.count == 1 else {
             return
         }
-        // As fine as the screen, so nothing is drawn larger than it is shown.
-        let scale = Int((dot * UIScreen.main.scale).rounded())
+        // Finer than the screen: the page of skins shows him larger.
+        let scale = Int((dot * UIScreen.main.scale * 1.5).rounded())
         self.queue.async {
             let picture = autoreleasepool { () -> CGImage? in
-                guard let figure = UIImage(contentsOfFile: self.file.path)?.cgImage, let own = PingoAssets.unpacked("pingo-pixel", "png") else {
+                guard let figure = UIImage(contentsOfFile: self.file.path)?.cgImage else {
                     return nil
                 }
-                return self.drawn(figure, own: own, scale: CGFloat(scale))
+                return self.drawn(figure, scale: CGFloat(scale))
             }
             DispatchQueue.main.async {
                 let sheet = picture.map(Sheet.init)
@@ -307,17 +307,17 @@ public enum PingoSkin {
     }
 
     /// How he stands in every pose of the penguin's picture: how high, how far he leans, how much he squats, which leg
-    /// is up. Nil is for the snowball, which stays as it is.
-    private static let stances: [(lift: CGFloat, lean: CGFloat, height: CGFloat, step: Step)?] = {
+    /// is up.
+    private static let stances: [(lift: CGFloat, lean: CGFloat, height: CGFloat, step: Step)] = {
         let skate: [(CGFloat, CGFloat, CGFloat, Step)] = [(0, 3, 1, .none), (0, 5, 0.98, .left), (0, 6, 0.97, .left), (0, 6, 1, .left), (0, 6, 1, .left), (0, 6, 1, .left), (0, 4, 1, .left), (0, 3, 1, .none)]
         let jump: [(CGFloat, CGFloat, CGFloat, Step)] = [(0, 0, 0.94, .none), (0, 0, 0.92, .none), (2, 0, 1, .both), (3, 0, 1, .both), (3, 0, 1, .both), (2, 0, 1, .both), (0, 0, 0.92, .none), (0, 0, 1, .none)]
         let rest: [(CGFloat, CGFloat, CGFloat, Step)] = zip([0, 0, 0, 0, -2, -3, -2, 0, 0, 0], [1, 1, 0.985, 0.985, 1, 1, 1, 0.985, 0.985, 1]).map { (0, $0, $1, .none) }
         let throwing: [(CGFloat, CGFloat, CGFloat, Step)] = [(0, 10, 0.93, .none), (0, 14, 0.9, .none), (0, 14, 0.9, .none), (0, 2, 1, .none), (0, 0, 1, .none), (0, -8, 0.98, .none), (0, -11, 0.98, .none), (0, 11, 1, .right), (0, 6, 0.97, .none), (0, 0, 1, .none)]
         let walk: [(CGFloat, CGFloat, CGFloat, Step)] = [(0, 0, 1, .none), (0.5, 3, 1, .left), (0, 0, 1, .none), (0.5, -3, 1, .right)]
-        return (skate + jump + rest + throwing).map { ($0.0, $0.1, $0.2, $0.3) } + [nil, nil, nil, nil] + walk.map { ($0.0, $0.1, $0.2, $0.3) }
+        return (skate + jump + rest + throwing + walk).map { ($0.0, $0.1, $0.2, $0.3) }
     }()
 
-    private static func drawn(_ figure: CGImage, own: CGImage, scale: CGFloat) -> CGImage? {
+    private static func drawn(_ figure: CGImage, scale: CGFloat) -> CGImage? {
         let cell = PingoChatPet.cell, poses = self.stances.count, rows = (poses + self.columns - 1) / self.columns
         let width = cell.width * scale, height = cell.height * scale
         guard let context = self.canvas(Int(width) * self.columns, Int(height) * rows) else {
@@ -337,62 +337,25 @@ public enum PingoSkin {
             // Rows go down in the picture and up here.
             context.translateBy(x: CGFloat(i % self.columns) * width, y: CGFloat(rows - 1 - i / self.columns) * height)
             context.clip(to: CGRect(x: 0, y: 0, width: width, height: height))
-            if let stance {
-                context.saveGState()
-                context.interpolationQuality = .high
-                // Without legs to move he hops along.
-                let hop: CGFloat = legs == nil && (stance.step == .left || stance.step == .right) ? 2.2 : 0
-                context.translateBy(x: width / 2, y: (stance.lift + hop) * scale)
-                context.scaleBy(x: 1 / stance.height.squareRoot(), y: stance.height)
-                let up = 1.8 * scale
-                if let left {
-                    context.draw(left, in: CGRect(x: -size.width / 2, y: stance.step == .left || stance.step == .both ? up : 0, width: size.width * middle, height: legHeight))
-                }
-                if let right {
-                    context.draw(right, in: CGRect(x: size.width * (middle - 0.5), y: stance.step == .right || stance.step == .both ? up : 0, width: size.width * (1 - middle), height: legHeight))
-                }
-                context.translateBy(x: 0, y: legHeight)
-                context.rotate(by: -stance.lean * .pi / 180)
-                if let body {
-                    context.draw(body, in: CGRect(x: -size.width / 2, y: top - bodyHeight, width: size.width, height: bodyHeight))
-                }
-                context.restoreGState()
+            context.interpolationQuality = .high
+            // Without legs to move he hops along.
+            let hop: CGFloat = legs == nil && (stance.step == .left || stance.step == .right) ? 2.2 : 0
+            context.translateBy(x: width / 2, y: (stance.lift + hop) * scale)
+            context.scaleBy(x: 1 / stance.height.squareRoot(), y: stance.height)
+            let up = 1.8 * scale
+            if let left {
+                context.draw(left, in: CGRect(x: -size.width / 2, y: stance.step == .left || stance.step == .both ? up : 0, width: size.width * middle, height: legHeight))
             }
-            if let sprite = own.cropping(to: CGRect(x: CGFloat(i) * cell.width, y: 0, width: cell.width, height: cell.height)) {
-                context.interpolationQuality = .none
-                if stance == nil {
-                    context.draw(sprite, in: CGRect(x: 0, y: 0, width: width, height: height))
-                } else if (26 ... 32).contains(i) {
-                    self.drawSnow(of: sprite, in: context, scale: scale)
-                }
+            if let right {
+                context.draw(right, in: CGRect(x: size.width * (middle - 0.5), y: stance.step == .right || stance.step == .both ? up : 0, width: size.width * (1 - middle), height: legHeight))
+            }
+            context.translateBy(x: 0, y: legHeight)
+            context.rotate(by: -stance.lean * .pi / 180)
+            if let body {
+                context.draw(body, in: CGRect(x: -size.width / 2, y: top - bodyHeight, width: size.width, height: bodyHeight))
             }
             context.restoreGState()
         }
         return context.makeImage()
-    }
-
-    /// The heap he gathers and the ball in his hand: whatever is white beside the penguin.
-    private static func drawSnow(of sprite: CGImage, in context: CGContext, scale: CGFloat) {
-        let width = sprite.width, height = sprite.height
-        guard let small = self.canvas(width, height) else {
-            return
-        }
-        small.draw(sprite, in: CGRect(x: 0, y: 0, width: width, height: height))
-        guard let data = small.data else {
-            return
-        }
-        // Blue, green, red, alpha.
-        let bytes = data.assumingMemoryBound(to: UInt8.self)
-        for y in 0 ..< height {
-            for x in 0 ..< width where x < 13 || x > 35 {
-                let pixel = bytes + (y * width + x) * 4
-                guard pixel[3] > 0, pixel[2] >= 0xa0, pixel[0] >= 0xd6 else {
-                    continue
-                }
-                context.setFillColor(red: CGFloat(pixel[2]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[0]) / 255, alpha: 1)
-                // The ball behind him moves away from his head.
-                context.fill(CGRect(x: CGFloat(x < 13 ? x - 5 : x) * scale, y: CGFloat(height - 1 - y) * scale, width: scale, height: scale))
-            }
-        }
     }
 }

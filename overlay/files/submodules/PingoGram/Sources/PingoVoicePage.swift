@@ -98,10 +98,11 @@ public final class PingoVoicePage: PingoPage {
     }
 
     override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
-        var y = y + 10 + PingoChatPet.height
         let bubble = self.bubble.fit(width: width - 130)
+        // While the hint is there it is taller than Pingo.
+        var y = y + 10 + (self.bubble.alpha == 0 ? PingoChatPet.height : max(PingoChatPet.height, bubble.height + 8))
         let left = self.bubble.alpha == 0 ? 20 : bubble.width + 16
-        self.bubble.frame = CGRect(x: x, y: y - PingoChatPet.height + (PingoChatPet.height - 8 - bubble.height) / 2, width: bubble.width, height: bubble.height)
+        self.bubble.frame = CGRect(x: x, y: y - 8 - bubble.height, width: bubble.width, height: bubble.height)
         self.pet.frame = CGRect(x: x + left, y: y - PingoChatPet.height, width: width - left - 20, height: PingoChatPet.height)
         self.pet.update(width: self.pet.bounds.width, isBusy: false)
         for (i, card) in self.cards.enumerated() {

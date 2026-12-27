@@ -293,14 +293,14 @@ EDITS = [
             items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemVerification, icon: .pingo(seal), text: note))
         }
         
-        // In every person's profile: about when the account was made, and its number.
+        // First in every person's profile: about when the account was made, and its number.
         let pingoNumber = "\\(user.id.id._internalGetInt64Value())"
-        var pingoMade: (label: String, text: String)?
+        var pingoMade: PingoAccountView.Made?
         if let date = (data.cachedData as? CachedUserData)?.peerStatusSettings?.registrationDate?.split(separator: ".").compactMap({ Int32($0) }), date.count == 2, (1 ... 12).contains(date[0]) {
             // Telegram itself names the month for people who write first.
-            pingoMade = ("Создан", stringForMonth(strings: presentationData.strings, month: date[0] - 1, ofYear: date[1] - 1900))
+            pingoMade = PingoAccountView.Made(year: Int(date[1]), month: Int(date[0]), isExact: true)
         } else if let date = PingoCore.accountMade(user.id.id._internalGetInt64Value()) {
-            pingoMade = ("Создан примерно", stringForMonth(strings: presentationData.strings, month: Int32(date.month - 1), ofYear: Int32(date.year - 1900)))
+            pingoMade = PingoAccountView.Made(year: date.year, month: date.month, isExact: false)
         }
         items[.pingoAccount]!.append(PingoAccountItem(id: 0, made: pingoMade, number: pingoNumber, copy: {
             UIPasteboard.general.string = pingoNumber
@@ -310,7 +310,7 @@ EDITS = [
         if !isMyProfile {
             if !data.isContact, user.botInfo == nil {
 """, 1),
-    (OLD + "PeerInfoProfileItems.swift", "    case peerInfo\n    case agentProviders\n", "    case peerInfo\n    case pingoAccount\n    case agentProviders\n", 1),
+    (OLD + "PeerInfoProfileItems.swift", "    case calls\n    case personalChannel\n", "    case calls\n    case pingoAccount\n    case personalChannel\n", 1),
     (OLD + "PeerInfoProfileItems.swift", "import WebUI\n", "import WebUI\nimport UndoUI\n", 1),
     (NEW + "ProfileSnapshotAdapter.swift", "        self.hasVerification = cachedUserData?.verification != nil\n", "        self.hasVerification = cachedUserData?.verification != nil || (isMyProfile && PingoSeal.shown?.note != nil)\n", 1),
     (NEW + "ProfileScreenComponent.swift", "import EdgeEffect\n", "import EdgeEffect\nimport PingoGramUI\n", 1),

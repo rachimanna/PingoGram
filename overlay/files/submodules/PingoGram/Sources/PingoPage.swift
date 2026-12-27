@@ -166,15 +166,7 @@ public final class PingoSettingsPage: PingoPage {
             self.scroll.addSubview(heading)
         }
         self.scroll.addSubview(self.pet)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.motionChanged), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.motionChanged), name: PingoHeat.changed, object: nil)
         self.reload(animated: false)
-    }
-
-    @objc private func motionChanged() {
-        DispatchQueue.main.async { [weak self] in
-            self?.reload(animated: false)
-        }
     }
 
     required init?(coder: NSCoder) { return nil }
@@ -189,8 +181,6 @@ public final class PingoSettingsPage: PingoPage {
     override func reload(animated: Bool) {
         let core = self.core, words = core.filterRules.count
         let ghosts = PingoCore.Feature.ghost.filter { core.isOn($0) }.count
-        // Otherwise it looks as if they were broken.
-        let isStill = UIAccessibility.isReduceMotionEnabled, isHot = PingoHeat.current == .hot
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         var models: [[PingoRow]] = [
             [
@@ -205,8 +195,8 @@ public final class PingoSettingsPage: PingoPage {
                 PingoRow(title: "Режим призрака", subtitle: "Не в сети, не прочитано, не печатаете", trailing: .link(ghosts == 0 ? "Выключен" : ghosts == PingoCore.Feature.ghost.count ? "Включён" : "Частично"), opens: true),
             ],
             [
-                PingoRow(title: "Снег в чате", subtitle: isStill ? "Не падает: на iPhone включено «Уменьшение движения»" : isHot ? "Не падает, пока iPhone не остынет" : "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
-                PingoRow(title: "Пинго в чате", subtitle: isStill ? "Стоит на месте: включено «Уменьшение движения»" : isHot ? "Стоит на месте, пока iPhone не остынет" : "Ходит над строкой сообщения", trailing: .toggle(core.isOn(.chatPet))),
+                PingoRow(title: "Снег в чате", subtitle: "Падает позади сообщений", trailing: .toggle(core.isOn(.chatSnow))),
+                PingoRow(title: "Пинго в чате", subtitle: "Ходит над строкой сообщения", trailing: .toggle(core.isOn(.chatPet))),
                 PingoRow(title: "Снежки Пинго в чате", subtitle: "Собирает снег над строкой сообщения и кидает его", trailing: .toggle(core.isOn(.petSnow)), isEnabled: core.isOn(.chatPet)),
                 PingoRow(title: "Скин Пинго", trailing: .link(PingoSkin.isOn ? "Ваше фото" : "Обычный"), opens: true),
                 PingoRow(title: "Скрыть лишние вкладки", trailing: .toggle(tabsHidden)),
@@ -322,7 +312,7 @@ public final class PingoSettingsPage: PingoPage {
 
     override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         var y = y + 10 + PingoChatPet.height
-        // Between the card's round corners, with his skates on its edge.
+        // Between the card's round corners, on the snow that lies on its edge.
         self.pet.frame = CGRect(x: x + 20, y: y - PingoChatPet.height, width: width - 40, height: PingoChatPet.height)
         self.pet.update(width: width - 40, isBusy: false)
         for (i, card) in self.cards.enumerated() {

@@ -12,7 +12,7 @@ public final class PingoChatPet: UIView {
         /// The poses in the order they are shown.
         func pose(_ step: Int) -> Int {
             let poses = self.poses
-            return self == .scoop ? poses.lowerBound + PingoChatPet.throwing[step % PingoChatPet.throwing.count] : poses.lowerBound + step % poses.count
+            return poses.lowerBound + (self == .scoop ? PingoChatPet.throwing[step / 2 % PingoChatPet.throwing.count] : (self == .walk ? step : step / 2) % poses.count)
         }
 
         /// Where his poses are in the picture.
@@ -22,27 +22,45 @@ public final class PingoChatPet: UIView {
             case .jump: return 8 ..< 16
             case .rest: return 16 ..< 26
             case .scoop: return 26 ..< 36
-            case .walk: return 40 ..< 44
+            case .walk: return 36 ..< 40
             }
         }
     }
 
-    static let cell = CGSize(width: 42, height: 36)
-    private static let poses = 44, step: CFTimeInterval = 0.22
-    /// To the left end and back.
-    private static let script: [(move: Move, steps: Int, way: Int)] = [(.skate, 24, -1), (.jump, 8, 0), (.rest, 10, 0), (.skate, 24, 1), (.rest, 10, 0), (.jump, 8, 0)]
-    private static let turns = [0, 42]
-    /// He bends down, gathers snow, presses it into a ball, swings and throws. The ball leaves his hand at `release`.
-    private static let throwing = [0, 1, 2, 1, 2, 3, 4, 3, 4, 5, 6, 7, 8, 9], release = 11
-    /// In the picture: the ball, then how it bursts.
-    private static let ball = 36, burst = 37 ..< 40
-    /// Walks left through the snow, throws a ball to the right, comes back and throws one to the left.
-    private static let snowScript: [(move: Move, steps: Int, way: Int)] = [(.walk, 36, -1), (.scoop, 14, 0), (.rest, 10, 0), (.walk, 36, 1), (.scoop, 14, 0), (.rest, 10, 0)]
-    /// Steps at which he turns: left at first, then right, then left.
-    private static let snowTurns = [0, 36, 96]
-    private nonisolated(unsafe) static var lastPicture: CGImage?
+    /// A part of what he does: how long, where along the edge he ends up (0 is left, 1 is right), which way he looks, and
+    /// where the snowball lands if he throws one.
+    private struct Part {
+        let move: Move
+        let steps: Int
+        let end: CGFloat
+        let looksLeft: Bool
+        var target: CGFloat?
+    }
 
-    private let sprite = CALayer(), ball = CALayer(), snow = CAShapeLayer(), snowShade = CAShapeLayer()
+    static let cell = CGSize(width: 42, height: 36)
+    static let poses = 40
+    /// He takes a pose for one step when he walks and for two otherwise.
+    private static let step: CFTimeInterval = 0.11
+    /// To the left end and back on skates.
+    private static let script = [
+        Part(move: .skate, steps: 48, end: 0, looksLeft: true), Part(move: .jump, steps: 16, end: 0, looksLeft: true), Part(move: .rest, steps: 20, end: 0, looksLeft: true),
+        Part(move: .skate, steps: 48, end: 1, looksLeft: false), Part(move: .rest, steps: 20, end: 1, looksLeft: false), Part(move: .jump, steps: 16, end: 1, looksLeft: false),
+    ]
+    /// He gathers snow, presses it into a ball, swings and throws. The ball leaves his hand at `release`.
+    private static let throwing = [0, 1, 2, 1, 2, 1, 2, 3, 4, 3, 4, 5, 6, 6, 7, 8, 9, 9], release = 28
+    /// Through the snow: a ball ahead of him halfway, and one across the whole edge from each end.
+    private static let snowScript = [
+        Part(move: .walk, steps: 44, end: 0.5, looksLeft: true), Part(move: .scoop, steps: 36, end: 0.5, looksLeft: true, target: 0.03),
+        Part(move: .walk, steps: 44, end: 0, looksLeft: true), Part(move: .rest, steps: 12, end: 0, looksLeft: false), Part(move: .scoop, steps: 36, end: 0, looksLeft: false, target: 0.8), Part(move: .rest, steps: 20, end: 0, looksLeft: false),
+        Part(move: .walk, steps: 44, end: 0.5, looksLeft: false), Part(move: .scoop, steps: 36, end: 0.5, looksLeft: false, target: 0.97),
+        Part(move: .walk, steps: 44, end: 1, looksLeft: false), Part(move: .rest, steps: 12, end: 1, looksLeft: true), Part(move: .scoop, steps: 36, end: 1, looksLeft: true, target: 0.2), Part(move: .rest, steps: 20, end: 1, looksLeft: true),
+    ]
+    /// Where he stands above the edge when it lies under snow. The snow in front of him hides his soles.
+    private static let depth: CGFloat = 6
+
+    private let sprite = CALayer(), ball = CALayer(), snow = CALayer(), puff = CALayer()
+    /// Crumbs that fly when he digs and when a ball bursts.
+    private let crumbs = (0 ..< 7).map { _ in CALayer() }
     private let isAlwaysThere: Bool, isInSnow: Bool, staysInPlace: Bool
     /// The poses of the user's own skin, if there is one. Without it he is the penguin.
     private var skin: PingoSkin.Sheet?
@@ -75,18 +93,27 @@ public final class PingoChatPet: UIView {
         }
         self.sprite.magnificationFilter = .nearest
         self.sprite.anchorPoint = CGPoint(x: 0.5, y: 1)
-        self.ball.magnificationFilter = .nearest
-        self.ball.anchorPoint = self.sprite.anchorPoint
-        self.ball.opacity = 0
         self.dress(nil)
-        self.snow.fillColor = UIColor(red: 0.945, green: 0.957, blue: 0.973, alpha: 1).cgColor
-        self.snowShade.fillColor = UIColor(red: 0.71, green: 0.78, blue: 0.89, alpha: 1).cgColor
-        // He stands in the snow: a little of it lies before his feet.
-        for layer in [self.sprite, self.snowShade, self.snow, self.ball] {
+        // The corners of the snow keep their shape, its middle is as long as the edge.
+        self.snow.contentsScale = 3
+        self.snow.contentsCenter = CGRect(x: 0.08, y: 0, width: 0.84, height: 1)
+        // From one picture: the ball, three crumbs and the snow dust.
+        func part(_ x: CGFloat, _ side: CGFloat, _ layer: CALayer) {
+            layer.contentsRect = CGRect(x: x / 49, y: 0, width: side / 49, height: side / 22)
+            layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            layer.opacity = 0
+        }
+        part(0, 12, self.ball)
+        part(27, 22, self.puff)
+        for (i, crumb) in self.crumbs.enumerated() {
+            part(12 + CGFloat(i % 3) * 5, 5, crumb)
+        }
+        // The snow lies before his feet, and a ball that lands goes into it.
+        for layer in [self.sprite, self.ball, self.snow, self.puff] + self.crumbs {
             self.layer.addSublayer(layer)
         }
         let center = NotificationCenter.default
-        for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification, PingoHeat.changed] {
+        for name in [PingoChatPet.changed, UIApplication.didBecomeActiveNotification, PingoHeat.changed] {
             center.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
     }
@@ -98,25 +125,18 @@ public final class PingoChatPet: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         self.sprite.removeAllAnimations()
-        self.ball.removeAllAnimations()
         self.sprite.contentsRect = self.rect(Move.rest.poses.lowerBound)
-        self.ball.contentsRect = self.rect(PingoChatPet.ball)
         // A photo is smooth, the penguin is made of squares.
         self.sprite.magnificationFilter = skin == nil ? .nearest : .linear
         if let skin {
             self.sprite.contents = skin.picture
-            self.ball.contents = skin.picture
-        } else if let picture = PingoChatPet.lastPicture {
-            self.sprite.contents = picture
-            self.ball.contents = picture
         } else {
             PingoAssets.load("pingo-pixel", "png") { [weak self] picture in
-                PingoChatPet.lastPicture = picture
-                guard let self, self.skin == nil else {
-                    return
+                if let self, self.skin == nil {
+                    withoutAnimation {
+                        self.sprite.contents = picture
+                    }
                 }
-                self.sprite.contents = picture
-                self.ball.contents = picture
             }
         }
         CATransaction.commit()
@@ -156,7 +176,7 @@ public final class PingoChatPet: UIView {
         guard !self.isAlwaysThere, !self.isHidden, self.life != .none, PingoUpdate.found != nil else {
             return nil
         }
-        let place = (self.sprite.presentation() ?? self.sprite).frame.insetBy(dx: 8, dy: 0)
+        let place = (self.sprite.presentation() ?? self.sprite).frame.insetBy(dx: -1, dy: -4)
         return place.contains(point) || self.note?.frame.contains(point) == true ? self : nil
     }
 
@@ -236,7 +256,7 @@ public final class PingoChatPet: UIView {
 
     /// How tall he is above the field.
     public static var height: CGFloat {
-        return self.cell.height * self.dot
+        return self.cell.height * self.dot + self.depth
     }
 
     /// Whether the user wants him in chats.
@@ -245,12 +265,10 @@ public final class PingoChatPet: UIView {
     }
 
     /// One of his pixels is a whole number of the screen's, so none looks thicker than the next.
-    private static var dot: CGFloat {
-        return UIScreen.main.scale >= 3 ? 5.0 / 3.0 : 1.5
-    }
+    static let dot: CGFloat = 1
 
     static var size: CGSize {
-        return CGSize(width: self.cell.width * self.dot, height: self.height)
+        return CGSize(width: self.cell.width * self.dot, height: self.cell.height * self.dot)
     }
 
     private func rect(_ pose: Int) -> CGRect {
@@ -261,15 +279,13 @@ public final class PingoChatPet: UIView {
     /// `isBusy` is while the place above the field is taken, as by a recording or a list of suggestions.
     public func update(width: CGFloat, isBusy: Bool) {
         self.isBusy = isBusy
-        let size = CGSize(width: PingoChatPet.cell.width * PingoChatPet.dot, height: PingoChatPet.height), walk = max(0, width - size.width)
+        let size = PingoChatPet.size, walk = max(0, width - size.width)
         if walk != self.walk {
             self.walk = walk
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             self.sprite.bounds = CGRect(origin: .zero, size: size)
-            self.sprite.position = CGPoint(x: walk + size.width / 2, y: size.height)
-            self.ball.bounds = self.sprite.bounds
-            self.ball.position = self.sprite.position
+            self.sprite.position = CGPoint(x: walk + size.width / 2, y: PingoChatPet.height)
             CATransaction.commit()
             self.placeNote()
             self.life = .none
@@ -289,29 +305,35 @@ public final class PingoChatPet: UIView {
         }
     }
 
-    /// Snow as coarse as he is, higher here and lower there, with a shaded lower edge.
     private func laySnow() {
-        let width = self.showsSnow ? self.walk + PingoChatPet.cell.width * PingoChatPet.dot : 0
+        let width = self.showsSnow ? self.walk + PingoChatPet.size.width : 0
         guard width != self.snowWidth else {
             return
         }
         self.snowWidth = width
-        let dot = PingoChatPet.dot, floor = PingoChatPet.height, count = Int(width / dot)
-        let top = CGMutablePath(), shade = CGMutablePath()
-        for i in 0 ..< count {
-            let x = CGFloat(i)
-            // Thins out towards both ends.
-            let end = min(1, min(x, CGFloat(count - 1 - i)) / 7)
-            let high = max(1, (end * (2.9 + 1.1 * sin(x * 0.21) + 0.9 * sin(x * 0.083 + 2))).rounded())
-            let low: CGFloat = end < 1 ? 0 : (1 + sin(x * 0.37 + 1) + 0.7 * sin(x * 0.13)).rounded(.down).clamped(0, 2)
-            top.addRect(CGRect(x: x * dot, y: floor - high * dot, width: dot, height: (high + low) * dot))
-            shade.addRect(CGRect(x: x * dot, y: floor + low * dot, width: dot, height: dot))
+        withoutAnimation {
+            // The edge is in the middle of the picture: half of the snow lies on it, half hangs down.
+            self.snow.frame = CGRect(x: 0, y: PingoChatPet.height - 13, width: width, height: 26)
+            self.sprite.position.y = PingoChatPet.height - (width > 0 ? PingoChatPet.depth : 0)
         }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        self.snow.path = count > 0 ? top : nil
-        self.snowShade.path = count > 0 ? shade : nil
-        CATransaction.commit()
+        guard width > 0, self.snow.contents == nil else {
+            return
+        }
+        PingoAssets.load("pingo-ledge@3x", "png") { [weak self] picture in
+            withoutAnimation {
+                self?.snow.contents = picture
+            }
+        }
+        PingoAssets.load("pingo-snowball@3x", "png") { [weak self] picture in
+            guard let self else {
+                return
+            }
+            withoutAnimation {
+                for layer in [self.ball, self.puff] + self.crumbs {
+                    layer.contents = picture
+                }
+            }
+        }
     }
 
     private func refresh() {
@@ -327,9 +349,11 @@ public final class PingoChatPet: UIView {
         if self.walk >= 0 {
             self.laySnow()
         }
+        withoutAnimation { self.snow.isHidden = !self.showsSnow }
         self.isHidden = self.isBusy || (self.walk <= 0 && !self.staysInPlace) || !(self.isAlwaysThere || PingoChatPet.isWanted)
         self.followSkin()
-        // The system draws him by itself, so saving power is no reason to stop. A hot phone is: he stands and blinks.
+        // The system draws him by itself, so neither saving power nor a warm phone is a reason to stop: he only gets fewer
+        // frames. "Reduce Motion" is about screens that fly and zoom; he is small, and the user asked for him.
         let life: Life
         if self.isHidden || self.window == nil {
             life = .none
@@ -345,13 +369,15 @@ public final class PingoChatPet: UIView {
                     self.say("Обнови меня")
                 }
             }
-            life = UIAccessibility.isReduceMotionEnabled || self.note != nil || self.heat == .hot ? .still : .moving
+            life = self.note != nil ? .still : .moving
         }
         guard life != self.life || (life != .none && self.sprite.animation(forKey: "life") == nil) else {
             return
         }
         self.life = life
-        self.ball.removeAllAnimations()
+        for layer in [self.ball, self.puff] + self.crumbs {
+            layer.removeAllAnimations()
+        }
         switch life {
         case .none:
             self.hush()
@@ -361,59 +387,41 @@ public final class PingoChatPet: UIView {
         case .moving:
             let now = CACurrentMediaTime(), began = self.began ?? now
             self.began = began
-            let animation = self.skating()
-            animation.beginTime = self.sprite.convertTime(began, from: nil)
-            self.sprite.add(animation, forKey: "life")
+            let begins = self.sprite.convertTime(began, from: nil)
+            func play(_ animation: CAAnimation, on layer: CALayer) {
+                animation.beginTime = begins
+                layer.add(animation, forKey: "life")
+            }
+            play(self.walking(), on: self.sprite)
             if self.showsSnow {
-                let flight = self.flying()
-                flight.beginTime = animation.beginTime
-                self.ball.add(flight, forKey: "life")
+                self.throwBalls(play)
             }
         }
     }
 
-    /// With "Reduce Motion" on he stays where he is and only looks around.
+    /// While he says something he stays where he is and only looks around.
     private func resting() -> CAAnimation {
         let poses = Move.rest.poses
         let pose = CAKeyframeAnimation(keyPath: "contentsRect")
         pose.values = poses.map { NSValue(cgRect: self.rect($0)) }
         pose.calculationMode = .discrete
-        pose.duration = Double(poses.count) * PingoChatPet.step
+        pose.duration = Double(poses.count) * PingoChatPet.step * 2
         pose.repeatCount = .infinity
         pose.isRemovedOnCompletion = false
         pose.calm()
         return pose
     }
 
-    private func skating() -> CAAnimation {
-        let script = self.showsSnow || self.staysInPlace ? PingoChatPet.snowScript : PingoChatPet.script
-        let total = script.reduce(0) { $0 + $1.steps }
-        let right = self.sprite.position.x
-        var rects: [CGRect] = [], places = [right], placeTimes: [NSNumber] = [0]
-        for part in script {
-            for step in 0 ..< part.steps {
-                rects.append(self.rect(part.move.pose(step)))
-            }
-            places.append(part.way == 0 ? places[places.count - 1] : (part.way < 0 ? right - self.walk : right))
-            placeTimes.append(NSNumber(value: Double(rects.count) / Double(total)))
-        }
-        let pose = CAKeyframeAnimation(keyPath: "contentsRect")
-        pose.values = rects.map { NSValue(cgRect: $0) }
-        pose.keyTimes = (0 ... total).map { NSNumber(value: Double($0) / Double(total)) }
-        pose.calculationMode = .discrete
-        let place = CAKeyframeAnimation(keyPath: "position.x")
-        place.values = places
-        place.keyTimes = placeTimes
-        place.calculationMode = .linear
-        let side = CAKeyframeAnimation(keyPath: "transform.scale.x")
-        let turns = self.staysInPlace ? [0] : self.showsSnow ? PingoChatPet.snowTurns : PingoChatPet.turns
-        side.values = self.staysInPlace ? [1] : turns.indices.map { $0 % 2 == 0 ? -1 : 1 }
-        side.keyTimes = turns.map { NSNumber(value: Double($0) / Double(total)) } + [1]
-        side.calculationMode = .discrete
+    private var script: [Part] {
+        return self.showsSnow || self.staysInPlace ? PingoChatPet.snowScript : PingoChatPet.script
+    }
+
+    /// Animations of one layer that go round together with him.
+    private func looped(_ animations: [CAKeyframeAnimation]) -> CAAnimation {
         let life = CAAnimationGroup()
-        life.animations = [pose, place, side]
-        life.duration = Double(total) * PingoChatPet.step
-        for animation in [pose, place, side] {
+        life.animations = animations
+        life.duration = Double(self.script.reduce(0) { $0 + $1.steps }) * PingoChatPet.step
+        for animation in animations {
             animation.duration = life.duration
         }
         life.repeatCount = .infinity
@@ -423,68 +431,111 @@ public final class PingoChatPet: UIView {
         return life
     }
 
-    /// The snowball, in time with him: it flies in an arc to the other side of the edge and bursts there.
-    private func flying() -> CAAnimation {
-        let script = PingoChatPet.snowScript, total = Double(script.reduce(0) { $0 + $1.steps })
-        let dot = PingoChatPet.dot, middle = self.sprite.bounds.width / 2, floor = PingoChatPet.height
-        // From his hand down to the snow; the ball is drawn at the bottom of its picture.
-        let hand = CGPoint(x: 11 * dot, y: 15 * dot), air = 4.0, frames = 16
-        var places: [CGPoint] = [CGPoint(x: middle, y: floor)], placeTimes = [0.0]
-        var rects = [self.rect(PingoChatPet.ball)], shown: [Float] = [0], times = [0.0]
-        var start = 0.0
-        for (i, part) in script.enumerated() {
-            if part.move == .scoop {
-                let way: CGFloat = i < 3 ? 1 : -1, leaves = start + Double(PingoChatPet.release)
-                let from = middle + (i < 3 ? 0 : self.walk) + way * hand.x
-                let to = middle + self.walk * (i < 3 ? 0.86 : 0.14)
-                placeTimes.append(leaves / total - 0.0001)
-                places.append(CGPoint(x: from, y: floor - hand.y))
-                for k in 0 ... frames {
-                    let u = CGFloat(k) / CGFloat(frames)
-                    placeTimes.append((leaves + air * Double(u)) / total)
-                    places.append(CGPoint(x: from + (to - from) * u, y: floor - hand.y * (1 - u) - 4 * u * (1 - u) * 14 * dot))
-                }
-                times.append(leaves / total)
-                rects.append(self.rect(PingoChatPet.ball))
-                shown.append(1)
-                for (k, pose) in PingoChatPet.burst.enumerated() {
-                    times.append((leaves + air + Double(k) * 0.7) / total)
-                    rects.append(self.rect(pose))
-                    shown.append(1)
-                }
-                times.append((leaves + air + 2.1) / total)
-                rects.append(self.rect(PingoChatPet.ball))
-                shown.append(0)
-            }
-            start += Double(part.steps)
+    /// `keys` are the steps from the start at which the values are reached.
+    private func track(_ path: String, _ keys: [(at: Double, value: Any)], jumps: Bool = false) -> CAKeyframeAnimation {
+        let total = Double(self.script.reduce(0) { $0 + $1.steps }), track = CAKeyframeAnimation(keyPath: path)
+        track.values = keys.map { $0.value }
+        track.keyTimes = keys.map { NSNumber(value: min(1, $0.at / total)) }
+        track.calculationMode = jumps ? .discrete : .linear
+        if jumps {
+            track.keyTimes?.append(1)
         }
-        let place = CAKeyframeAnimation(keyPath: "position")
-        place.values = (places + [places[places.count - 1]]).map { NSValue(cgPoint: $0) }
-        place.keyTimes = (placeTimes + [1]).map { NSNumber(value: $0) }
-        place.calculationMode = .linear
-        let pose = CAKeyframeAnimation(keyPath: "contentsRect")
-        pose.values = rects.map { NSValue(cgRect: $0) }
-        let light = CAKeyframeAnimation(keyPath: "opacity")
-        light.values = shown
-        for animation in [pose, light] {
-            animation.keyTimes = (times + [1]).map { NSNumber(value: $0) }
-            animation.calculationMode = .discrete
-        }
-        let life = CAAnimationGroup()
-        life.animations = [place, pose, light]
-        life.duration = total * PingoChatPet.step
-        for animation in [place, pose, light] {
-            animation.duration = life.duration
-        }
-        life.repeatCount = .infinity
-        life.isRemovedOnCompletion = false
-        life.calm()
-        return life
+        return track
     }
-}
 
-private extension CGFloat {
-    func clamped(_ low: CGFloat, _ high: CGFloat) -> CGFloat {
-        return Swift.min(high, Swift.max(low, self))
+    private func place(_ part: CGFloat) -> CGFloat {
+        return PingoChatPet.size.width / 2 + self.walk * part
+    }
+
+    private func walking() -> CAAnimation {
+        var poses: [(at: Double, value: Any)] = [], places: [(at: Double, value: Any)] = [(0, self.place(1))], sides: [(at: Double, value: Any)] = []
+        var at = 0.0
+        for part in self.script {
+            sides.append((at, part.looksLeft && !self.staysInPlace ? -1 : 1))
+            for step in 0 ..< part.steps {
+                let pose = part.move.pose(step)
+                if step == 0 || pose != part.move.pose(step - 1) {
+                    poses.append((at + Double(step), NSValue(cgRect: self.rect(pose))))
+                }
+            }
+            at += Double(part.steps)
+            places.append((at, self.place(part.end)))
+        }
+        return self.looped([self.track("contentsRect", poses, jumps: true), self.track("position.x", places), self.track("transform.scale.x", sides, jumps: true)])
+    }
+
+    /// The snow he throws, in time with him: a ball grows under his hand, he lifts and presses it, swings, and it flies in
+    /// an arc and bursts where it lands.
+    private func throwBalls(_ play: (CAAnimation, CALayer) -> Void) {
+        let ground = PingoChatPet.height - PingoChatPet.depth, dot = PingoChatPet.dot
+        var spots: [(at: Double, value: Any)] = [], sizes: [(at: Double, value: Any)] = [], lights: [(at: Double, value: Any)] = [(0, 0)]
+        var dust = (spots: [(at: Double, value: Any)](), sizes: [(at: Double, value: Any)](), lights: [(at: Double, value: Any)]())
+        var pieces = self.crumbs.map { _ in (spots: [(at: Double, value: Any)](), lights: [(at: Double, value: Any)]()) }
+
+        /// Crumbs fly up from `x` and fall back, some of them `way`.
+        func scatter(at: Double, x: CGFloat, way: CGFloat, force: CGFloat) {
+            for i in pieces.indices {
+                let side = CGFloat(i) / CGFloat(pieces.count - 1) * 2 - 1, high = force * (7 + CGFloat(i * 5 % 7) * 1.6), far = force * (side * 11 + way * 5), long = 3.4 + Double(i * 3 % 5) * 0.5
+                pieces[i].lights += [(at - 0.01, 0), (at, 1), (at + long * 0.75, 1), (at + long, 0)]
+                pieces[i].spots.append((at - 0.01, NSValue(cgPoint: CGPoint(x: x, y: ground))))
+                for k in 0 ... 6 {
+                    let u = CGFloat(k) / 6
+                    pieces[i].spots.append((at + long * Double(u), NSValue(cgPoint: CGPoint(x: x + far * u, y: ground - 4 * high * u * (1 - u) + 1))))
+                }
+            }
+        }
+        func smoke(at: Double, x: CGFloat, size: CGFloat, light: Float) {
+            let spot = NSValue(cgPoint: CGPoint(x: x, y: ground - 3 * size))
+            dust.spots += [(at - 0.01, spot), (at + 6, spot)]
+            dust.sizes += [(at - 0.01, 0.3 * size), (at + 1.5, size), (at + 6, 1.35 * size)]
+            dust.lights += [(at - 0.01, 0), (at, light), (at + 1.5, light * 0.8), (at + 6, 0)]
+        }
+
+        var at = 0.0, from: CGFloat = 1
+        for part in self.script {
+            if let target = part.target {
+                let way: CGFloat = part.looksLeft ? -1 : 1, x = self.place(from)
+                func hand(_ side: CGFloat, _ high: CGFloat) -> NSValue {
+                    return NSValue(cgPoint: CGPoint(x: x + way * side * dot, y: ground - high * dot))
+                }
+                // The hand of a photo swings closer to its head.
+                let back: CGFloat = self.skin == nil ? 0 : 5
+                let low = hand(18, 3), held = hand(20, 14), up = hand(-13 - back, 22), leaves = at + Double(PingoChatPet.release)
+                spots += [(at, low), (at + 13, low), (at + 14.5, held), (at + 21.5, held), (at + 23, up), (leaves - 1, up)]
+                sizes += [(at, 0.2), (at + 2, 0.2), (at + 4, 0.45), (at + 6, 0.45), (at + 8, 0.72), (at + 10, 0.72), (at + 12, 1), (at + 16, 1), (at + 17, 0.86), (at + 18, 1), (at + 19, 0.88), (at + 20, 0.95)]
+                lights += [(at + 2, 0), (at + 2.5, 1)]
+                for (i, dig) in [2.0, 6, 10].enumerated() where i != 1 {
+                    scatter(at: at + dig, x: x + way * 18 * dot, way: way, force: 0.55)
+                }
+                smoke(at: at + 6, x: x + way * 18 * dot, size: 0.55, light: 0.6)
+
+                // It leaves the hand in front of him and falls into the snow.
+                let begin = CGPoint(x: x + way * 17 * dot, y: ground - 21 * dot), end = CGPoint(x: self.place(target), y: ground + 2)
+                let far = abs(end.x - begin.x), air = min(13, max(5, Double(far) / 26)), high = 10 + far * 0.09
+                for k in 0 ... 14 {
+                    let u = CGFloat(k) / 14
+                    spots.append((leaves + air * Double(u), NSValue(cgPoint: CGPoint(x: begin.x + (end.x - begin.x) * u, y: begin.y + (end.y - begin.y) * u * u - 4 * high * u * (1 - u)))))
+                }
+                let lands = leaves + air
+                lights += [(lands - 0.05, 1), (lands, 0)]
+                sizes += [(lands, 0.95), (lands + 0.1, 0.2)]
+                scatter(at: lands, x: end.x, way: way, force: 1)
+                smoke(at: lands, x: end.x, size: 1, light: 0.95)
+            }
+            at += Double(part.steps)
+            from = part.end
+        }
+        /// From the first step to the last, as the system wants it.
+        func whole(_ keys: [(at: Double, value: Any)]) -> [(at: Double, value: Any)] {
+            guard let first = keys.first, let last = keys.last else {
+                return keys
+            }
+            return (first.at > 0 ? [(0, first.value)] : []) + keys + (last.at < at ? [(at, last.value)] : [])
+        }
+        play(self.looped([self.track("position", whole(spots)), self.track("transform.scale", whole(sizes)), self.track("opacity", whole(lights))]), self.ball)
+        play(self.looped([self.track("position", whole(dust.spots)), self.track("transform.scale", whole(dust.sizes)), self.track("opacity", whole(dust.lights))]), self.puff)
+        for (piece, crumb) in zip(pieces, self.crumbs) {
+            play(self.looped([self.track("position", whole(piece.spots)), self.track("opacity", whole(piece.lights))]), crumb)
+        }
     }
 }

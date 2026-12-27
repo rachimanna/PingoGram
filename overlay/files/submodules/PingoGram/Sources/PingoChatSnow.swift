@@ -35,19 +35,7 @@ public final class PingoChatSnow: UIView {
         self.accessibilityElementsHidden = true
         self.clipsToBounds = true
         self.addSubview(self.snow)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.heatChanged), name: PingoHeat.changed, object: nil)
-        self.followHeat()
-    }
-
-    @objc private func heatChanged() {
-        self.followHeat()
-    }
-
-    /// An overheated phone gets no snow until it cools down.
-    private func followHeat() {
-        let isHot = PingoHeat.current == .hot
-        self.snow.isHidden = isHot
-        self.snow.setFalling(!isHot)
+        self.snow.setFalling(true)
     }
 
     required init?(coder: NSCoder) { return nil }

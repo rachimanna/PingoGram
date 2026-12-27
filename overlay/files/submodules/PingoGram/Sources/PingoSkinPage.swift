@@ -5,7 +5,7 @@ public final class PingoSkinPage: PingoPage {
     /// Opens the photo library. The answer is nil when nothing was chosen.
     public var choose: ((@escaping (Result<Data, Error>?) -> Void) -> Void)?
 
-    private static let zoom: CGFloat = 3
+    private static let zoom: CGFloat = 4
     private let pet = PingoChatPet(isAlwaysThere: true, staysInPlace: true)
     private let stage = UIView()
     private let main = UIButton(type: .custom)

@@ -1,7 +1,7 @@
 import UIKit
 
-/// How much work the phone can take from us. Charging warms it by itself, so everything that moves gets slower already
-/// then, and stops on a phone that is really hot.
+/// How much work the phone can take from us. Charging warms it by itself, so everything that moves gets fewer
+/// frames and less snow already then, and fewer still on a phone that is really hot. Nothing stops: the user asked for it.
 public enum PingoHeat: Int, Sendable {
     case cool, warm, hot
 

@@ -8,6 +8,8 @@ on:
       - overlay/files/submodules/PingoGram/Sources/PingoChatPet.swift
       - overlay/files/submodules/PingoGram/Sources/PingoSkin*.swift
       - overlay/files/submodules/PingoGram/Sources/PingoPage.swift
+      - overlay/files/submodules/PingoGram/Sources/PingoSnowView.swift
+      - overlay/files/submodules/PingoGram/Sources/PingoAccountView.swift
       - ci/look/**
       - .github/workflows/look.yml
 
@@ -66,12 +68,22 @@ jobs:
             id=$(xcrun simctl create look "$type" "$RUNTIME")
             xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
             xcrun simctl install "$id" "$RUNNER_TEMP/Look.app"
-            for kind in light home homedark more voice voicedark seal icon skin pet petdark; do
+            for kind in light home homedark more voice voicedark seal icon skin pet petdark chat chatdark account accountdark; do
               if [[ "$kind" == *dark ]]; then xcrun simctl ui "$id" appearance dark; else xcrun simctl ui "$id" appearance light; fi
               sleep 1
               xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "${kind%dark}"; sleep 5
               xcrun simctl io "$id" screenshot "$RUNNER_TEMP/out/${type##*.}-$kind.png"
             done
+            # How things move, on the first one only.
+            if [ "$type" = "$BIG" ]; then
+              for kind in home chat; do
+                xcrun simctl ui "$id" appearance light
+                xcrun simctl launch --terminate-running-process "$id" app.pingogram.look "$kind"
+                xcrun simctl io "$id" recordVideo --codec h264 --force "$RUNNER_TEMP/$kind.mov" & movie=$!
+                sleep 32; kill -INT $movie; wait $movie || true
+                avconvert --source "$RUNNER_TEMP/$kind.mov" --output "$RUNNER_TEMP/out/$kind.mp4" --preset Preset960x540 --replace || cp "$RUNNER_TEMP/$kind.mov" "$RUNNER_TEMP/out/$kind.mp4"
+              done
+            fi
             xcrun simctl shutdown "$id"
           done
       - name: Why it closed
@@ -87,4 +99,7 @@ jobs:
           for f in *.png; do
             sips -s format jpeg -s formatOptions 72 --resampleWidth ${WIDTH:-1170} "$f" --out "${f%.png}.jpg" > /dev/null
             echo "PICTURE ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"
+          done
+          for f in *.mp4; do
+            ls -l "$f"; base64 -i "$f" | tr -d '\n' | fold -w 400000 | awk -v n="${f%.mp4}" '{ print "MOVIE", n, NR, $0 }'
           done

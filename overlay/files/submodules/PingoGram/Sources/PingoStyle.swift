@@ -86,7 +86,14 @@ public enum PingoAssets {
 extension CAAnimation {
     /// For slow motion that never ends: half the frames look the same and let the phone rest. A warm one rests more.
     func calm() {
-        self.preferredFrameRateRange = PingoHeat.current == .cool ? CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30) : CAFrameRateRange(minimum: 8, maximum: 15, preferred: 15)
+        switch PingoHeat.current {
+        case .cool:
+            self.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        case .warm:
+            self.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 20)
+        case .hot:
+            self.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 20, preferred: 15)
+        }
     }
 }
 
