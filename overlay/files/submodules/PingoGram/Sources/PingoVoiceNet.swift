@@ -17,8 +17,8 @@ final class PingoVoiceNet: @unchecked Sendable {
 
     static let shared = PingoVoiceNet()
 
-    /// How long one job may take when the pieces of a call last 186, 93 and 46 ms. A slower phone gets longer pieces.
-    private static let slowest: [TimeInterval] = [0.13, 0.055, 0.024]
+    /// How long one job may take when the pieces of a call last 186, 93, 46 and 35 ms. A slower phone gets longer pieces.
+    private static let slowest: [TimeInterval] = [0.13, 0.055, 0.024, 0.015]
     private static let idle: TimeInterval = 60
     /// A recording must not wait for its voice when it is over.
     private static let useless: TimeInterval = 0.16
@@ -226,7 +226,7 @@ final class PingoVoiceNet: @unchecked Sendable {
             guard self.state == .ready else {
                 return
             }
-            if isIdle {
+            if isIdle && !pingo_voice_live_goes_on() {
                 self.set(.cold)
                 self.working.lock()
                 self.networks = nil

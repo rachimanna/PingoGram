@@ -130,13 +130,19 @@ pub extern "C" fn pingo_voice_live_network(state: u32) {
         if is_other && l.voice.is_some_and(super::needs_network) { l.renew() }
     }
 }
-/// How short the pieces of a call are: 0 long ones, 1 shorter ones, 2 the shortest, for the least delay.
+/// How short the pieces of a call are: from 0, long ones, to 3, the shortest, for the least delay.
 #[no_mangle]
 pub extern "C" fn pingo_voice_live_pace(quick: u32) {
     let mut l = live();
-    l.pace = match quick { 0 => Pace::CALM, 1 => Pace::QUICK, _ => Pace::QUICKEST };
+    l.pace = match quick { 0 => Pace::CALM, 1 => Pace::QUICK, 2 => Pace::QUICKER, _ => Pace::QUICKEST };
     let pace = l.pace;
     if let Some(e) = &mut l.engine { e.set_pace(pace) }
+}
+/// Whether a call with a living voice goes on: the networks have to stay, also while the user only listens.
+#[no_mangle]
+pub extern "C" fn pingo_voice_live_goes_on() -> bool {
+    let l = live();
+    l.voice.is_some_and(super::needs_network) && l.last.is_some_and(|t| t.elapsed() < Duration::from_secs(20))
 }
 /// Changes the microphone's sound in place. Meant for the thread the sound comes on.
 #[no_mangle]

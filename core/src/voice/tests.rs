@@ -85,7 +85,7 @@ fn level(x: &[i16]) -> f32 { (x.iter().map(|v| (*v as f32).powi(2)).sum::<f32>()
         first.unwrap()
     };
     let (calm, quick, quickest) = (late(None), late(Some(Pace::QUICK)), late(Some(Pace::QUICKEST)));
-    println!("{calm} {quick} {quickest}"); assert!(calm < 340 && quick < 220 && quickest < 170, "{calm} {quick} {quickest}");
+    println!("{calm} {quick} {quickest}"); assert!(calm < 330 && quick < 200 && quickest < 150, "{calm} {quick} {quickest}");
 }
 #[test] fn a_network_that_fails_leaves_no_silence() {
     let x = buzz(120.0, 48000.0, 4.0); let mut out = Vec::new(); let mut b = [0i16; 960];
@@ -99,7 +99,31 @@ fn level(x: &[i16]) -> f32 { (x.iter().map(|v| (*v as f32).powi(2)).sum::<f32>()
 #[test] fn a_late_network_catches_up_without_losing_words() {
     let x = buzz(120.0, 48000.0, 6.0); let mut v = Voice::new(0, true, true, 48000.0, None); v.set_pace(Pace::QUICKEST); let mut b = [0i16; 480]; let mut silent = 0;
     for (i, c) in x.chunks_exact(480).enumerate() { v.push(c); if !(200..240).contains(&i) { draw(&mut v) } v.pull(&mut b); if i > 280 && level(&b) == 0.0 { silent += 1 } }
-    assert_eq!((v.hitches, silent), (1, 0));
+    assert_eq!((v.hitches, silent), (0, 0));
+}
+/// The network is late, away for seconds, or never there: whoever talks is heard without a stop, and no later than before.
+#[test] fn a_call_never_stops_when_the_network_does() {
+    let x = buzz(120.0, 48000.0, 12.0); let mut r = Noise::new();
+    for voice in [0, 3, 6, 7, 15] { for (kind, pace) in [Pace::CALM, Pace::QUICK, Pace::QUICKER, Pace::QUICKEST, Pace::QUICKEST].into_iter().enumerate() {
+        let mut v = Voice::new(voice, true, true, 48000.0, None); v.set_pace(pace); let mut b = [0i16; 480]; let (mut began, mut most) = (None, 0); let mut wait = 0usize; let mut busy = false;
+        let mut s = [vec![0f32; WINDOW * BINS], vec![0.0; WINDOW * CHANNELS], vec![0.0; PERSON], vec![0.0; PERSON], vec![0.0; LISTEN * BINS]];
+        for (i, c) in x.chunks_exact(480).enumerate() {
+            v.push(c);
+            let away = kind == 4 || (300..500).contains(&i);
+            if busy && wait == 0 && !away { v.drawn(Some(&(0..WAVE).map(|k| ((k % 110) as f32 / 110.0 - 0.5) * 0.8).collect::<Vec<_>>())); busy = false }
+            if !busy && !away { let [a, n, m, w, h] = &mut s; match v.job(a, n, m, w, h) { Job::Convert => { busy = true; wait = if r.even() < 0.2 { 15 } else { 1 } } Job::Listen => { v.listened(None); } Job::None => {} } }
+            wait = wait.saturating_sub(1);
+            v.pull(&mut b);
+            if v.is_playing() && began.is_none() { began = Some(i) }
+            if let Some(from) = began { if i > from + 5 { assert!(level(&b) > 60.0, "voice {voice}, way {kind}: silence at {i}, {}", level(&b)); assert!(v.is_playing(), "voice {voice}, way {kind}: stopped at {i}, made {} spare to {} came {} frames {} went {}", v.network.as_ref().unwrap().made, v.spare_at + v.spare.len(), v.came, v.network.as_ref().unwrap().waiting(), v.went) } }
+            most = most.max(v.came - v.went);
+        }
+        assert!(began.unwrap() < 55, "{began:?}"); assert_eq!(v.hitches, 0); assert!(most as f32 / RATE < 0.62, "voice {voice}, way {kind}: {} s behind", most as f32 / RATE);
+    } }
+}
+#[test] fn quiet_words_after_a_loud_one_are_heard() {
+    let loud = buzz(120.0, 48000.0, 1.0); let quiet: Vec<i16> = buzz(120.0, 48000.0, 1.0).iter().map(|v| v / 28).collect();
+    for voice in [9, 10, 12] { let mut v = Voice::new(voice, false, true, 48000.0, None); let mut b = [0i16; 480]; let mut heard = 0.0; for (i, c) in loud.iter().chain(&quiet).copied().collect::<Vec<_>>().chunks_exact(480).enumerate() { v.push(c); v.pull(&mut b); if i > 140 { heard += level(&b) / 60.0 } } assert!(heard > level(&quiet) * 0.4, "voice {voice}: {heard} of {}", level(&quiet)) }
 }
 #[test] fn the_network_rests_while_nothing_is_said() {
     let mut x = buzz(120.0, 48000.0, 2.0); let said = x.len(); x.resize(said * 3, 3); let mut v = Voice::new(0, true, false, 48000.0, None); let (mut jobs, mut out) = (vec![], 0); let mut o = [0i16; 960];

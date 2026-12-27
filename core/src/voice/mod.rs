@@ -76,7 +76,8 @@ impl Pace {
     /// For recordings, and for phones that need long pieces to keep up.
     pub const CALM: Self = Self { new: 16, next: 8 };
     pub const QUICK: Self = Self { new: 8, next: 5 };
-    pub const QUICKEST: Self = Self { new: 4, next: 5 };
+    pub const QUICKER: Self = Self { new: 4, next: 5 };
+    pub const QUICKEST: Self = Self { new: 3, next: 5 };
     fn sees(self) -> usize { self.new + self.next }
 }
 /// The frame of the window where the wave begins that the network draws.
@@ -91,7 +92,9 @@ const LOUD: f32 = 20000.0;
 struct Network {
     wants: [f32; PERSON], mine: [f32; PERSON],
     x: Vec<f32>, spectrum: Spectrum, frames: Vec<f32>, noise: Vec<f32>, rng: Noise,
-    held: [f32; HOP], first: bool, busy: Option<Pace>, gain: f32, pace: Pace,
+    held: [f32; HOP], first: bool, busy: Option<Pace>,
+    /// Frames of the job that is under way which were covered already, because it came late.
+    covered: usize, gain: f32, pace: Pace,
     speech: Vec<f32>, listening: bool, heard: bool, loudest: f32,
     /// Samples it gave out.
     made: usize,
@@ -102,7 +105,7 @@ impl Network {
     fn new(i: usize, mine: Option<[f32; PERSON]>, pace: Pace) -> Self {
         let mut n = Self {
             wants: person(i), mine: mine.unwrap_or_else(|| person(NOBODY)), x: vec![0.0; (FRAME - HOP) / 2],
-            spectrum: Spectrum::new(), frames: vec![1e-3; HISTORY * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: None, gain: 1.0, pace,
+            spectrum: Spectrum::new(), frames: vec![1e-3; HISTORY * BINS], noise: Vec::new(), rng: Noise::new(), held: [0.0; HOP], first: true, busy: None, covered: 0, gain: 1.0, pace,
             speech: Vec::new(), listening: false, heard: false, loudest: 0.0, made: 0, levels: std::iter::repeat_n(0.0, HISTORY).collect(), peak: 1.0,
         };
         n.more_noise(HISTORY);
@@ -135,7 +138,7 @@ impl Network {
     }
     /// Nothing is said there: half of every call is listening, and the network can rest.
     fn is_quiet(&self, pace: Pace) -> bool {
-        self.levels.iter().skip(HISTORY - 4).take(4 + pace.sees()).all(|v| *v < self.peak * 0.0004)
+        self.levels.iter().skip(HISTORY - 4).take(4 + pace.sees()).all(|v| *v < self.peak * 0.000_1)
     }
     fn forget(&mut self, count: usize) {
         self.frames.drain(..count * BINS); self.noise.drain(..count * CHANNELS); self.levels.drain(..count);
@@ -166,6 +169,11 @@ pub struct Voice {
     /// Counts from 0 to 1 while the sound comes back after a hitch.
     fade: f32, tail: f32, hitches: usize, waited: usize,
     number: u32, breath: Option<Breath>,
+    /// In a call the pitch alone is changed all the time too. When the network is late its place is taken by this, so the
+    /// voice never stops. `spare` begins at the sample `spare_at` of what came in.
+    safe: Option<Shifter>, spare: VecDeque<f32>, spare_at: usize,
+    /// Pieces covered lately, and how many samples of silence are still to be put in to be late less often.
+    late: f32, owed: usize,
     inside: Vec<f32>, middle: Vec<f32>, last: Vec<f32>, outside: Vec<f32>,
 }
 /// So long does the sound take to come back after a hitch.
@@ -181,7 +189,8 @@ impl Voice {
         let one = [a, b, c, d];
         Self {
             coming: Resampler::new(rate, RATE as f64), going: Resampler::new(RATE as f64, rate), rate, live,
-            reserve: (rate * if r.person.is_some() { 0.035 } else { 0.012 }) as usize,
+            reserve: (rate * if r.person.is_some() { 0.02 } else { 0.012 }) as usize,
+            safe: (live && r.person.is_some()).then(|| Shifter::new(&recipe(voice, false, 0.0).shift)), spare: VecDeque::new(), spare_at: 0, late: 0.0, owed: 0,
             fade: 0.0, tail: 0.0, hitches: 0, waited: 0, number: voice, breath: r.person.is_some().then(|| Breath::new(RATE)),
             network: r.person.map(|p| Network::new(p.0, mine, Pace::CALM)), shifter: (!r.shift.is_empty()).then(|| Shifter::new(&r.shift)),
             finish: r.finish, radio: std::array::from_fn(|i| one[i % 4].clone()), bright: [Biquad::bright(2200.0, 5.0, RATE as f32), Biquad::bright(5500.0, 3.0, RATE as f32)], peak: 0.05,
@@ -204,6 +213,14 @@ impl Voice {
     fn take(&mut self) {
         let x = std::mem::take(&mut self.inside);
         self.dry.extend(&x);
+        if let Some(s) = &mut self.safe {
+            self.middle.clear();
+            s.run(&x, &mut self.middle);
+            self.spare.extend(&self.middle);
+            let made = self.network.as_ref().map_or(0, |n| n.made);
+            let old = made.saturating_sub(self.spare_at + HOP).min(self.spare.len());
+            self.spare.drain(..old); self.spare_at += old;
+        }
         if let Some(n) = &mut self.network {
             n.x.extend_from_slice(&x);
             // The network does not keep up: what was not turned into a voice in time is left out, not piled up.
@@ -211,6 +228,7 @@ impl Voice {
             if self.live && n.x.len() > most + FRAME {
                 let extra = (n.x.len() - most - FRAME) / HOP * HOP;
                 n.x.drain(..extra); self.dry.drain(..extra.min(self.dry.len())); self.came -= extra;
+                self.safe = Some(Shifter::new(&recipe(self.number, false, 0.0).shift)); self.spare.clear(); self.spare_at = self.came;
             }
         } else { self.shape(&x) }
         self.inside = x;
@@ -240,6 +258,26 @@ impl Voice {
         self.going.feed(self.last.iter().copied(), &mut self.outside);
         self.made.extend(self.outside.iter().map(|v| (v * 32767.0) as i16));
     }
+    /// Puts `hops` of the plain voice where the network's has not come. False when even that is not there yet.
+    fn cover(&mut self, hops: usize) -> bool {
+        let Some(n) = &mut self.network else { return false };
+        n.count();
+        if n.frames.len() / BINS < HISTORY + hops { return false }
+        // As `joined` wants it: one hop from before, unless nothing was before.
+        let lead = if n.first { HOP } else { 0 };
+        let Some(from) = n.made.checked_sub(self.spare_at) else { return false };
+        let count = (hops + 1) * HOP - lead;
+        if from + count > self.spare.len() { return false }
+        let mut a = vec![0.0; lead];
+        a.extend(self.spare.range(from..from + count));
+        let mut out = Vec::with_capacity(a.len());
+        n.joined(&a, &mut out);
+        // The job under way has a copy of its frames.
+        if n.busy.is_some() { n.covered += hops }
+        n.forget(hops);
+        self.shape(&out);
+        true
+    }
     /// Cheap to ask: whether `job` has something for the network.
     pub fn is_due(&self) -> bool {
         self.network.as_ref().is_some_and(|n| n.busy.is_none() && !n.listening && n.next_job().is_some())
@@ -268,7 +306,7 @@ impl Voice {
         for v in spectrum.iter_mut() { *v *= n.gain }
         Network::turn(&n.noise[from * CHANNELS..], CHANNELS, WINDOW, noise);
         mine.copy_from_slice(&n.mine); wants.copy_from_slice(&n.wants);
-        n.busy = Some(pace);
+        n.busy = Some(pace); n.covered = 0;
         Job::Convert
     }
     /// The network's drawing, `WAVE` samples. Without one the pitch alone is changed, so no word gets lost and the
@@ -276,13 +314,17 @@ impl Voice {
     pub fn drawn(&mut self, wave: Option<&[f32]>) {
         let Some(n) = &mut self.network else { return };
         let Some(pace) = n.busy.take() else { return };
-        n.forget(pace.new);
-        let size = (pace.new + 1) * HOP;
+        let covered = std::mem::take(&mut n.covered);
+        // All of it was heard already in the plain voice.
+        if covered >= pace.new { return }
+        let new = pace.new - covered;
+        n.forget(new);
+        let size = (new + 1) * HOP;
         let mut out = Vec::with_capacity(size);
         match wave.filter(|w| w.len() == WAVE && w.iter().all(|v| v.is_finite())) {
             Some(w) => {
                 let down = 1.0 / n.gain;
-                let w: Vec<f32> = w[(WINDOW - pace.sees() - DRAWN - 1) * HOP..][..size].iter().map(|v| v * down).collect();
+                let w: Vec<f32> = w[(WINDOW - pace.sees() - DRAWN - 1 + covered) * HOP..][..size].iter().map(|v| v * down).collect();
                 n.joined(&w, &mut out)
             }
             None => {
@@ -311,6 +353,13 @@ impl Voice {
             for (o, v) in out.iter_mut().zip(self.made.drain(..n)) { *o = v }
             return n;
         }
+        self.keep_up(out.len());
+        // More is kept ready from now on. Nobody hears a pause get a little longer.
+        if self.owed > 0 && self.playing && self.made.len() >= out.len() && self.made.iter().take(out.len()).all(|v| v.unsigned_abs() < 160) {
+            self.owed = self.owed.saturating_sub(out.len());
+            out.fill(0); self.tail = 0.0;
+            return out.len();
+        }
         // The first piece waits a little, so the next ones can be a little late.
         if !self.playing && self.made.len() >= out.len() {
             // After a hitch the wait is already behind.
@@ -334,6 +383,27 @@ impl Voice {
             self.reserve = (self.reserve + out.len() - n).min((self.rate * 0.15) as usize);
         }
         out.len()
+    }
+    /// A call goes on even when the network does not.
+    fn keep_up(&mut self, count: usize) {
+        self.late *= 1.0 - (count as f64 / self.rate / 4.0) as f32;
+        let Some(n) = &self.network else { return };
+        // It is late from the very beginning: the network was not loaded in time.
+        if !self.playing && n.waiting() >= n.pace.sees() + n.pace.new + 3 { self.playing = true; self.waited = 0 }
+        let mut is_late = false;
+        while self.playing && self.made.len() < count {
+            let need = (count - self.made.len()) as f64 / self.rate * RATE as f64 / HOP as f64;
+            if !self.cover(need.ceil().clamp(1.0, 4.0) as usize) && !self.cover(1) { break }
+            is_late = true;
+        }
+        if is_late {
+            self.late += 1.0;
+            let most = (self.rate * 0.06) as usize;
+            if self.late > 2.5 && self.reserve < most {
+                let more = ((self.rate * 0.01) as usize).min(most - self.reserve);
+                self.reserve += more; self.owed += more; self.late = 0.0;
+            }
+        }
     }
     /// The recording is over. After the jobs that are left, `pull` gives the end of it.
     pub fn finish(&mut self) {

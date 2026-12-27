@@ -73,6 +73,7 @@ bool pingo_voice_listened(const PingoVoice *h, const float *who);
 void pingo_voice_live_set(int32_t voice, float higher, const float *mine);
 void pingo_voice_live_network(uint32_t state);
 void pingo_voice_live_pace(uint32_t quick);
+bool pingo_voice_live_goes_on(void);
 void pingo_voice_live_filter(int16_t *x, size_t n, int32_t rate);
 uint32_t pingo_voice_live_wait(uint32_t ms);
 

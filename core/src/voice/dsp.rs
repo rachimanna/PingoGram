@@ -131,7 +131,7 @@ impl Leveller {
         let e = self.env.run(y * y).max(0.0);
         self.peak = (self.peak * 0.999_99).max(e).max(1e-6);
         let loud = (e / self.peak).sqrt();
-        let open = self.open.run((loud / 0.03 - 1.0).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        let open = self.open.run((loud / 0.012 - 1.0).clamp(0.0, 1.0)).clamp(0.0, 1.0);
         if loud > 0.15 {
             self.heard += (original * original - self.heard) * 0.000_1;
             self.made += (y * y - self.made) * 0.000_1;
