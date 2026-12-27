@@ -11,6 +11,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent
 APP = "submodules/TelegramUI/Sources/AppDelegate.swift"
 BUILD = "Telegram/BUILD"
+WAKEUP = "submodules/TelegramUI/Sources/SharedWakeupManager.swift"
 AUTH = "submodules/LocalAuth/Sources/LocalAuth.swift"
 PROFILE = "submodules/TelegramUI/Components/PeerInfo/"
 OLD = PROFILE + "PeerInfoScreen/Sources/"
@@ -442,6 +443,14 @@ EDITS = [
                 }
                 // The server no longer has it, whatever the view's tag (I-1: untagging it kept a ghost, stamped).
 """, 1),
+    # What was sent and deleted while the app is minimised: it stays connected and receives everything at once.
+    (WAKEUP, "import TelegramPresentationData\n", "import TelegramPresentationData\nimport PingoGram\n", 1),
+    (WAKEUP, "    private var accountsAndTasks: [(Account, Bool, AccountTasks)] = []\n",
+     "    private var accountsAndTasks: [(Account, Bool, AccountTasks)] = []\n    private lazy var pingoStay = PingoStay(beginTask: self.beginBackgroundTask, endTask: self.endBackgroundTask, changed: { [weak self] in\n        self?.checkTasks()\n    })\n", 1),
+    (WAKEUP, "        var endTaskAfterTransactionsComplete: UIBackgroundTaskIdentifier?\n        \n        if self.inForeground ||",
+     "        self.pingoStay.update(isInBackground: !self.inForeground && !self.accountsAndTasks.isEmpty, othersPlay: self.hasActiveAudioSession || hasActiveCalls)\n        \n        var endTaskAfterTransactionsComplete: UIBackgroundTaskIdentifier?\n        \n        if self.inForeground ||", 1),
+    (WAKEUP, "        if self.inForeground || self.hasActiveAudioSession || self.isInBackgroundExtension ||", "        if self.inForeground || self.pingoStay.isOn || self.hasActiveAudioSession || self.isInBackgroundExtension ||", 1),
+    (WAKEUP, "                if (self.inForeground && primary) ||", "                if self.pingoStay.isOn || (self.inForeground && primary) ||", 1),
     # The same comparison after a long time offline.
     (CORE + "State/StoredMessageConfirmation.swift", """    var channelIds: [MessageId] = []
     for id in ids {

@@ -104,6 +104,7 @@ func pingoKeep(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox)
     guard let rules = PingoDeletedMessages.current else {
         return []
     }
+    let now = Int32(Date().timeIntervalSince1970)
     var kept = Set<MessageId>()
     for id in ids {
         guard id.namespace == Namespaces.Message.Cloud, let message = transaction.getMessage(id), !message.media.contains(where: { $0 is TelegramMediaAction }) else {
@@ -120,7 +121,11 @@ func pingoKeep(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox)
         }
         kept.insert(id)
         PingoKeptMedia.keep(message, mediaBox: mediaBox)
-        if let old = rules.mark(mediaBox.pingoAccount, id.peerId.toInt64(), id.namespace, id.id, Int32(Date().timeIntervalSince1970)) {
+        // Older ones and whole chats at once are not worth it: their files are on the phone or gone from the server.
+        if message.flags.contains(.Incoming), ids.count <= 20, now - message.timestamp < 24 * 60 * 60 {
+            PingoKeptMedia.load(message, mediaBox: mediaBox)
+        }
+        if let old = rules.mark(mediaBox.pingoAccount, id.peerId.toInt64(), id.namespace, id.id, now) {
             _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: [MessageId(peerId: PeerId(old.peer), namespace: old.namespace, id: old.id)])
         }
         // Stored again unchanged: an open chat then redraws it with the mark.

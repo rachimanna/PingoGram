@@ -8,6 +8,8 @@ import SwiftSignalKit
 public enum PingoKeptMedia {
     /// For one account. Above it the files kept first become ordinary cache again.
     public static let most: Int64 = 2 << 30
+    /// A bigger file is not loaded by itself after its message was deleted.
+    private static let mostToLoad: Int64 = 30 << 20
 
     /// Everything here runs on it, one after another: a message can be kept and removed again right away.
     private static let queue = DispatchQueue(label: "app.pingogram.kept-media", qos: .utility)
@@ -63,12 +65,18 @@ public enum PingoKeptMedia {
         self.trim(mediaBox)
     }
 
-    private static func wait(_ id: MediaResourceId, mediaBox: MediaBox) {
+    private static func wait(_ id: MediaResourceId, mediaBox: MediaBox, loading: Disposable? = nil) {
         let path = mediaBox.pingoKeptPath(id)
         guard self.waiting[path] == nil else {
+            loading?.dispose()
             return
         }
-        self.waiting[path] = (mediaBox.resourceData(id: id)
+        let wait = DisposableSet()
+        self.waiting[path] = wait
+        if let loading {
+            wait.add(loading)
+        }
+        wait.add((mediaBox.resourceData(id: id)
         |> filter { $0.complete }
         |> take(1)
         |> timeout(600.0, queue: Queue.concurrentDefaultQueue(), alternate: .complete())).startStrict(next: { _ in
@@ -81,7 +89,7 @@ public enum PingoKeptMedia {
             self.queue.async {
                 self.waiting.removeValue(forKey: path)?.dispose()
             }
-        })
+        }))
     }
 
     private static func unlink(_ id: MediaResourceId, mediaBox: MediaBox) {
@@ -120,6 +128,28 @@ public enum PingoKeptMedia {
                 } else {
                     self.link(id, mediaBox: mediaBox)
                 }
+            }
+        }
+    }
+
+    /// A message that was deleted before the user saw it has no photo or video on the phone yet. The server still gives
+    /// the file for a while after the message itself is gone, so it is loaded right away.
+    static func load(_ message: Message, mediaBox: MediaBox) {
+        var files: [(id: MediaResourceId, reference: MediaResourceReference, type: MediaResourceUserContentType)] = []
+        for media in message.effectiveMedia {
+            let reference = AnyMediaReference.message(message: MessageReference(message), media: media)
+            if let image = media as? TelegramMediaImage, let largest = largestImageRepresentation(image.representations) {
+                files.append((largest.resource.id, reference.resourceReference(largest.resource), .image))
+            } else if let file = media as? TelegramMediaFile, let size = file.size, size <= self.mostToLoad {
+                files.append((file.resource.id, reference.resourceReference(file.resource), MediaResourceUserContentType(file: file)))
+            }
+        }
+        guard !files.isEmpty else {
+            return
+        }
+        self.queue.async {
+            for file in files where self.waiting.count < 20 && !FileManager.default.fileExists(atPath: mediaBox.storePathsForId(file.id).complete) {
+                self.wait(file.id, mediaBox: mediaBox, loading: fetchedMediaResource(mediaBox: mediaBox, userLocation: .peer(message.id.peerId), userContentType: file.type, reference: file.reference).startStrict())
             }
         }
     }

@@ -194,7 +194,7 @@ public final class PingoSettingsPage: PingoPage {
         let tabsHidden = PingoCore.Tab.allCases.allSatisfy { core.isHidden($0) }
         var models: [[PingoRow]] = [
             [
-                PingoRow(title: "Удалённые сообщения", subtitle: "Остаются в чате под снегом", trailing: .toggle(core.isOn(.keepDeleted))),
+                PingoRow(title: "Удалённые сообщения", subtitle: "Остаются, даже если вы их не видели", trailing: .toggle(core.isOn(.keepDeleted))),
                 PingoRow(title: "Фото и видео удалённых", subtitle: "Чистка кэша их не трогает", trailing: .link(self.deletedMedia ?? ""), opens: true),
                 PingoRow(title: "Фильтр по словам", subtitle: words == 0 ? "Прячет сообщения с этими словами" : "Слов в списке: \(words)", trailing: .toggle(core.isOn(.wordFilter)), opens: true),
                 PingoRow(title: "Быстрые ответы", trailing: .link("\(core.replies.count)"), opens: true),
