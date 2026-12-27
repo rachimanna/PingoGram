@@ -28,8 +28,6 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 355
-    outputs:
-      state: ${{ steps.build.outputs.state }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,12 +120,3 @@ jobs:
         run: |
           gh release create "build-$GITHUB_RUN_NUMBER" "$OUTPUT"/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "PingoGram $GITHUB_RUN_NUMBER" --notes-file "$OUTPUT/notes.md"
-
-  site:
-    needs: build
-    if: needs.build.outputs.state == 'done' && inputs.publish != 'false'
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/site.yml

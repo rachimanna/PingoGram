@@ -1,0 +1,39 @@
+name: Take the newest build
+
+# Looks for a newer PingoGram and puts it into the releases here, where the site and the app get it from.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/**"]
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  take:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE: rachimanna/PingoGram
+    steps:
+      - id: look
+        run: |
+          TAG=$(gh release view --repo "$SOURCE" --json tagName --jq .tagName)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then echo "$TAG is here already"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.look.outputs.new
+      - if: steps.look.outputs.new
+        env:
+          TAG: ${{ steps.look.outputs.tag }}
+        run: |
+          F="$RUNNER_TEMP/build"
+          gh release download "$TAG" --repo "$SOURCE" --dir "$F"
+          gh release view "$TAG" --repo "$SOURCE" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          python3 .github/lists.py "$F" "$TAG"
+          gh release create "$TAG" "$F"/* --repo "$GITHUB_REPOSITORY" --title "PingoGram ${TAG#build-}" --notes-file "$RUNNER_TEMP/notes.md" --latest

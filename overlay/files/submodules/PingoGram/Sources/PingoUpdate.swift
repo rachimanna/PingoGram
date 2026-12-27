@@ -38,9 +38,9 @@ public enum PingoUpdate {
         public let file: URL
         public let news: News?
 
-        /// Where people get the file. Without the site it comes straight from the list.
+        /// Where people get the file.
         public var page: URL {
-            return self.file.absoluteString.hasPrefix(PingoUpdate.site) ? URL(string: PingoUpdate.site + "#install")! : self.file
+            return URL(string: PingoUpdate.site + "#install")!
         }
     }
 
@@ -63,10 +63,10 @@ public enum PingoUpdate {
         let fixed: [Fixed]
     }
 
-    static let site = "https://rachimanna.github.io/PingoGram/"
-    private static let releases = "https://github.com/rachimanna/PingoGram/releases/"
-    /// The second one is for when the site is down.
-    private static let lists = [site + "altstore.json", releases + "latest/download/altstore.json"].compactMap { URL(string: $0) }
+    static let site = "https://pingogram.github.io/"
+    private static let releases = "https://github.com/pingogram/pingogram.github.io/releases/"
+    /// Every build comes with its list. The second one is for when GitHub is down.
+    private static let lists = [releases + "latest/download/altstore.json", site + "altstore.json"].compactMap { URL(string: $0) }
     private static let lookedKey = "pingo.update.looked", laterKey = "pingo.update.later", laterBuildKey = "pingo.update.laterBuild"
     private static let knownKey = "pingo.update.known", remindedKey = "pingo.update.reminded"
 
@@ -160,7 +160,7 @@ public enum PingoUpdate {
             let apps: [App]
         }
         guard let version = (try? JSONDecoder().decode(List.self, from: data))?.apps.first?.versions.first, let build = Int(version.buildVersion),
-              [self.site, self.releases + "download/"].contains(where: version.downloadURL.absoluteString.hasPrefix) else {
+              version.downloadURL.absoluteString.hasPrefix(self.releases + "download/") else {
             return nil
         }
         return Version(build: build, file: version.downloadURL, news: version.pingoNews)

@@ -1,5 +1,5 @@
-// The buttons give the installers the whole address of the file, wherever the site is.
-const FILE = new URL('PingoGram.ipa', location.href).href;
+// The newest build. The installers need its whole address.
+const FILE = 'https://github.com/pingogram/pingogram.github.io/releases/latest/download/PingoGram.ipa';
 for (const a of document.querySelectorAll('[data-way]')) a.href = a.dataset.way + FILE;
 
 // Voices: one plays at a time, a second press stops it.

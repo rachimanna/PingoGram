@@ -88,7 +88,7 @@ final class LookScene: UIResponder, UIWindowSceneDelegate {
 
     /// Pingo over a message field, asking for the update that was put off.
     private func showPet(in scene: UIWindowScene) {
-        let version = #"{"apps":[{"versions":[{"buildVersion":"99","downloadURL":"https://rachimanna.github.io/PingoGram/PingoGram.ipa"}]}]}"#
+        let version = #"{"apps":[{"versions":[{"buildVersion":"99","downloadURL":"https://github.com/pingogram/pingogram.github.io/releases/download/build-99/PingoGram.ipa"}]}]}"#
         UserDefaults.standard.set(Data(version.utf8), forKey: "pingo.update.known")
         UserDefaults.standard.set(99, forKey: "pingo.update.laterBuild")
         UserDefaults.standard.set(0, forKey: "pingo.update.reminded")
