@@ -4,6 +4,7 @@ name: Build PingoGram for Mac
 on:
   push:
     paths:
+      - .github/workflows/mac.yml
       - desktop/**
       # These belong to mac-setup and to Windows.
       - '!desktop/mac/**'
