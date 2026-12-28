@@ -42,7 +42,8 @@ def files(app):
 
 
 def swift(name):
-    # Which of them come along depends on the oldest system the program is for, and that differs.
+    # They are for systems that have no Swift of their own. Macs with Apple's processor never had such a system, so some
+    # are for Intel alone, and which of them come along differs.
     return name.parent.name == "Frameworks" and name.name.startswith("libswift")
 
 
@@ -56,12 +57,12 @@ if to.exists():
 shutil.copytree(arm, to, symlinks=True)
 for name in sorted(ours | theirs):
     one, two, new = arm / name, intel / name, to / name
-    if name not in ours:
-        new.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(two, new)
-    elif name not in theirs or not sign_mac.macho(one):
+    if swift(name):
+        shutil.copy2(one if name in ours else two, new)
+        continue
+    if not sign_mac.macho(one):
         # Files of resources have the time they were made in them, so those may differ.
-        if name in theirs and not swift(name) and one.suffix != ".rcc" and not one.is_symlink() and not filecmp.cmp(one, two, False):
+        if one.suffix != ".rcc" and not one.is_symlink() and not filecmp.cmp(one, two, False):
             print(f"Differs, taken from arm64: {name}")
     elif archs(one) != ARCHS:
         parts = []
