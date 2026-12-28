@@ -83,7 +83,7 @@ jobs:
 
   publish:
     needs: setup
-    if: inputs.publish || (!inputs.run && contains(github.event.head_commit.message, '[publish-windows]'))
+    if: inputs.publish || (!inputs.run && contains(github.event.head_commit.message, '[publish-setup]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

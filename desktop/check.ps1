@@ -50,12 +50,22 @@ function Open([string]$data) {
 	}
 	if ($process.HasExited) { throw "PingoGram closed by itself, code $($process.ExitCode)" }
 	if (!$process.MainWindowHandle) { throw 'PingoGram shows no window' }
+	# The first window is not always the one that stays, and it still takes its own size for a while.
 	$whole = [Rect]::new(); $inside = [Rect]::new()
-	[void][Screen1]::GetWindowRect($process.MainWindowHandle, [ref]$whole)
-	[void][Screen1]::GetClientRect($process.MainWindowHandle, [ref]$inside)
-	[void][Screen1]::MoveWindow($process.MainWindowHandle, 8, 8,
-		1000 + ($whole.Right - $whole.Left) - $inside.Right,
-		700 + ($whole.Bottom - $whole.Top) - $inside.Bottom, $true)
+	for ($i = 0; $i -lt 10; ++$i) {
+		Start-Sleep 1
+		$process.Refresh()
+		if ($process.HasExited) { throw "PingoGram closed by itself, code $($process.ExitCode)" }
+		$window = $process.MainWindowHandle
+		[void][Screen1]::GetWindowRect($window, [ref]$whole)
+		[void][Screen1]::GetClientRect($window, [ref]$inside)
+		if ($inside.Right -eq 1000 -and $inside.Bottom -eq 700) { break }
+		$moved = [Screen1]::MoveWindow($window, 8, 8,
+			1000 + ($whole.Right - $whole.Left) - $inside.Right,
+			700 + ($whole.Bottom - $whole.Top) - $inside.Bottom, $true)
+		Write-Host "Window $window '$($process.MainWindowTitle)': $($inside.Right)x$($inside.Bottom) inside, moved: $moved"
+	}
+	if ($inside.Right -ne 1000 -or $inside.Bottom -ne 700) { throw 'The window does not take its size' }
 	[void][Screen1]::SetForegroundWindow($process.MainWindowHandle)
 	Start-Sleep 5
 	return $process
