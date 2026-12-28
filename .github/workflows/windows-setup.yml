@@ -1,0 +1,114 @@
+name: windows-setup
+
+# The installer for a program that is already built. Called by "windows"; a push of the installer alone takes the
+# newest program and publishes nothing.
+on:
+  workflow_call:
+    inputs:
+      run: { type: string, required: true }
+      build: { type: number, required: true }
+      publish: { type: boolean, required: true }
+  push:
+    branches: ['claude/hopeful-goldberg-0nci7q']
+    paths: ['desktop/setup.iss', 'desktop/setup_art.py', 'desktop/check.ps1', '.github/workflows/windows-setup.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      build: ${{ steps.which.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Which program
+        id: which
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          if [ -z "$RUN" ]; then
+            RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=PingoGram-Windows&per_page=1" --jq '.artifacts[0].workflow_run.id')
+            BUILD=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .run_number)
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Program of build $BUILD, run $RUN"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Windows
+          path: PingoGram
+          run-id: ${{ steps.which.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          foreach ($file in 'PingoGram.exe', 'pingo_core.dll', 'modules\x64\TelegramWidgetHelper.exe', 'modules\x64\d3d\d3dcompiler_47.dll') {
+            if (!(Test-Path "PingoGram\$file")) { throw "There is no $file" }
+          }
+          python -m pip install -q pillow
+          python desktop\setup_art.py overlay\files\submodules\TelegramUI\Resources\PingoGram desktop\files\Telegram\Resources\art\icon256.ico "$env:RUNNER_TEMP\art"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DBuild=${{ steps.which.outputs.build }}" "/DFrom=$PWD\PingoGram" "/DArt=$env:RUNNER_TEMP\art" "/O$PWD\setup" desktop\setup.iss
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PingoGram-Setup
+          path: setup
+          retention-days: 14
+
+      - name: Install it, open it, press a switch
+        timeout-minutes: 10
+        shell: pwsh
+        run: desktop\check.ps1 -Setup "$PWD\setup\PingoGram-Setup.exe" -Shots "$PWD\shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Shots
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: setup
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Windows
+          path: PingoGram
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Setup
+          path: setup
+      - name: Publish apart from the iPhone release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.setup.outputs.build }}
+        run: |
+          set -euo pipefail
+          test -s PingoGram/PingoGram.exe
+          test -s PingoGram/pingo_core.dll
+          # The program updates itself from the archive; people take the installer.
+          (cd PingoGram && zip -q -r ../PingoGram-Windows.zip .)
+          mv setup/PingoGram-Setup.exe .
+          sha256sum PingoGram-Setup.exe PingoGram-Windows.zip > SHA256SUMS
+          gh release create "windows-$BUILD" PingoGram-Setup.exe PingoGram-Windows.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "PingoGram Windows $BUILD" \
+            --notes "Windows 10 и 11, 64 бита. Чтобы установить, скачайте и откройте PingoGram-Setup.exe."
