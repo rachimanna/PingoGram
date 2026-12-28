@@ -33,6 +33,8 @@ if (WIN32)
 elseif (APPLE)
     # As an option, not as a library: CMake would add the folder of this computer to the paths of the program.
     target_link_options(Telegram PRIVATE ${PINGO_CORE}/libpingo_core.dylib)
+    # What nothing calls is left out, as Xcode does for a new program.
+    target_link_options(Telegram PRIVATE -Wl,-dead_strip)
     add_custom_command(TARGET Telegram PRE_LINK
         COMMAND mkdir -p $<TARGET_FILE_DIR:Telegram>/../Frameworks
         COMMAND cp ${PINGO_CORE}/libpingo_core.dylib $<TARGET_FILE_DIR:Telegram>/../Frameworks/)

@@ -142,6 +142,15 @@ void FilterChanged() {
 } // namespace
 
 void Start() {
+#ifdef Q_OS_MAC
+	// For the check of a build. The program that opens again does not get this from the one that closed.
+	if (qEnvironmentVariableIsSet("PINGO_TRY_RESTART")) {
+		base::call_delayed(kSayAfter, [] {
+			cSetRestarting(true);
+			Core::Quit();
+		});
+	}
+#endif // Q_OS_MAC
 	if (Handle()) {
 		return;
 	}

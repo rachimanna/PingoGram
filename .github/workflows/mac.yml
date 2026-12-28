@@ -24,7 +24,8 @@ env:
 jobs:
   core:
     if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[windows]')
-    runs-on: macos-latest
+    # Not the newer Macs: GitHub is short of them, and any can do this.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +58,9 @@ jobs:
     needs: core
     runs-on: macos-latest
     timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: write
     strategy:
       fail-fast: false
       matrix:
@@ -142,6 +146,17 @@ jobs:
         run: |
           df -h /
           CCACHE_DIR="$ROOT/ccache" ccache -s || true
+
+      # GitHub gives 10 GB for everything, and the libraries take most of it.
+      - name: Forget what earlier runs compiled
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=mac-made-${{ matrix.arch }}-&per_page=100" --jq '.actions_caches[].id' | while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" --jq '.actions_caches[]|"\(.size_in_bytes/1048576|floor) MB \(.key) \(.last_accessed_at)"' || true
 
       - uses: actions/cache/save@v4
         if: always()
