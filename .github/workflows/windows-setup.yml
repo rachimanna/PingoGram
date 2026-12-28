@@ -1,7 +1,7 @@
 name: windows-setup
 
 # The installer for a program that is already built. Called by "windows"; a push of the installer alone takes the
-# newest program and publishes nothing.
+# newest program, and publishes it only if the message asks.
 on:
   workflow_call:
     inputs:
@@ -83,7 +83,7 @@ jobs:
 
   publish:
     needs: setup
-    if: inputs.publish
+    if: inputs.publish || (!inputs.run && contains(github.event.head_commit.message, '[publish-windows]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -7,6 +7,7 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "media/audio/media_audio_track.h"
 #include "pingo/pingo.h"
 #include "pingo/pingo_card.h"
@@ -15,6 +16,7 @@
 #include "pingo/pingo_pet.h"
 #include "pingo/pingo_skin.h"
 #include "pingo/pingo_snow.h"
+#include "pingo/pingo_welcome.h"
 #include "settings.h"
 #include "ui/effects/animation_value.h"
 #include "ui/layers/layer_widget.h"
@@ -217,8 +219,19 @@ void ChooseSkin(not_null<Window::SessionController*> controller) {
 		});
 }
 
+[[nodiscard]] PageLook CurrentLook() {
+	return {
+		.regular = static_cast<const QFont&>(st::normalFont),
+		.semibold = static_cast<const QFont&>(st::semiboldFont),
+		.scale = style::Scale() / 100.,
+		.dark = Window::Theme::IsNightMode(),
+		.calm = anim::Disabled(),
+	};
+}
+
+// Without a controller there is no account: only for trying the page, see MakeWelcome.
 [[nodiscard]] std::vector<PageSection> Sections(
-		not_null<Window::SessionController*> controller) {
+		Window::SessionController *controller) {
 	auto result = std::vector<PageSection>();
 	result.push_back({
 		.title = u"Сообщения"_q,
@@ -291,7 +304,11 @@ void ChooseSkin(not_null<Window::SessionController*> controller) {
 				.title = u"Чаты под паролем"_q,
 				.note = u"Нажмите на чат правой кнопкой и выберите «Закрыть паролем»"_q,
 				.get = [] { return On(Switch::Lock); },
-				.set = [=](bool on) { SwitchLock(controller, on); },
+				.set = [=](bool on) {
+					if (controller) {
+						SwitchLock(controller, on);
+					}
+				},
 			},
 		},
 	});
@@ -338,7 +355,9 @@ void ChooseSkin(not_null<Window::SessionController*> controller) {
 					.chosen = [] { return HasSkin() ? 1 : 0; },
 					.choose = [=](int index) {
 						if (index) {
-							ChooseSkin(controller);
+							if (controller) {
+								ChooseSkin(controller);
+							}
 						} else if (HasSkin()) {
 							QFile::remove(SkinPath());
 							SkinChanges().fire({});
@@ -468,7 +487,7 @@ class SettingsLayer final : public Ui::LayerWidget {
 public:
 	SettingsLayer(
 		QWidget *parent,
-		not_null<Window::SessionController*> controller);
+		Window::SessionController *controller);
 
 	void parentResized() override;
 	bool closeByOutsideClick() const override {
@@ -484,14 +503,14 @@ private:
 	void create();
 	void leave();
 
-	const not_null<Window::SessionController*> _controller;
+	Window::SessionController * const _controller;
 	std::unique_ptr<Page> _page;
 
 };
 
 SettingsLayer::SettingsLayer(
 	QWidget *parent,
-	not_null<Window::SessionController*> controller)
+	Window::SessionController *controller)
 : LayerWidget(parent)
 , _controller(controller) {
 	create();
@@ -507,19 +526,12 @@ SettingsLayer::SettingsLayer(
 }
 
 void SettingsLayer::create() {
-	auto look = PageLook{
-		.regular = static_cast<const QFont&>(st::normalFont),
-		.semibold = static_cast<const QFont&>(st::semiboldFont),
-		.scale = style::Scale() / 100.,
-		.dark = Window::Theme::IsNightMode(),
-		.calm = anim::Disabled(),
-	};
 	const auto section = _page ? _page->section() : 0;
 	const auto focused = _page && _page->isAncestorOf(
 		QApplication::focusWidget());
 	_page = std::make_unique<Page>(
 		this,
-		std::move(look),
+		CurrentLook(),
 		Sections(_controller),
 		crl::guard(this, [=] { leave(); }));
 	_page->setGeometry(rect());
@@ -531,7 +543,13 @@ void SettingsLayer::create() {
 }
 
 void SettingsLayer::leave() {
-	InvokeQueued(this, [=] { _controller->showSettings(); });
+	InvokeQueued(this, [=] {
+		if (_controller) {
+			_controller->showSettings();
+		} else {
+			closeLayer();
+		}
+	});
 }
 
 void SettingsLayer::parentResized() {
@@ -994,9 +1012,32 @@ void PaintChatSnow(QPainter &p, not_null<QWidget*> chat, const QRect &clip) {
 	}
 }
 
+not_null<Welcome*> MakeWelcome(
+		not_null<Ui::RpWidget*> parent,
+		not_null<Window::Controller*> controller) {
+	const auto result = Ui::CreateChild<Welcome>(
+		parent.get(),
+		CurrentLook(),
+		st::windowBg->c);
+	result->show();
+	style::PaletteChanged() | rpl::on_next([=] {
+		result->setLook(CurrentLook(), st::windowBg->c);
+	}, parent->lifetime());
+
+	// The build presses the switches this way: it has no account to come to them otherwise.
+	if (qEnvironmentVariableIsSet("PINGO_TRY_SETTINGS")) {
+		InvokeQueued(parent, [=] {
+			controller->widget()->showSpecialLayer(
+				object_ptr<SettingsLayer>(nullptr, nullptr),
+				anim::type::normal);
+		});
+	}
+	return result;
+}
+
 void ShowSettings(not_null<Window::SessionController*> controller) {
 	controller->showSpecialLayer(
-		object_ptr<SettingsLayer>(nullptr, controller),
+		object_ptr<SettingsLayer>(nullptr, controller.get()),
 		anim::type::normal);
 }
 

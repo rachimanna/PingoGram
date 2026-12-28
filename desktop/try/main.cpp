@@ -4,6 +4,7 @@
 #include "pingo/pingo_page.h"
 #include "pingo/pingo_skin.h"
 #include "pingo/pingo_snow.h"
+#include "pingo/pingo_welcome.h"
 
 #include <QtCore/QDate>
 #include <QtCore/QDir>
@@ -12,6 +13,7 @@
 #include <QtGui/QPainter>
 #include <QtTest/QTest>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QLabel>
 
 #include <map>
 
@@ -243,6 +245,48 @@ int main(int argc, char *argv[]) {
 	offer("news-failed", { 1100, 700 }, true, News::Stage::Failed, 0., "Не скачалось. Проверьте интернет и попробуйте ещё раз.");
 	offer("news-small", { 380, 560 }, false, News::Stage::Offered);
 	offer("news-small-dark", { 420, 640 }, true, News::Stage::Loading, 0.6, "Скачиваю: 54 из 90 МБ");
+
+	// The first screen and the card for signing in, with Telegram's own buttons and words drawn roughly.
+	const auto welcome = [&](const char *name, QSize window, bool dark, bool named) {
+		auto now = look;
+		now.dark = dark;
+		auto back = QWidget();
+		back.resize(window);
+		auto view = Welcome(&back, now, dark ? QColor(0x17, 0x21, 0x2b) : QColor(255, 255, 255));
+		view.setGeometry(back.rect());
+		const auto top = std::max((window.height() - 406) / 2, 76);
+		const auto button = QRect((window.width() - 300) / 2, top + 266, 300, 42);
+		const auto label = [&](QRect rect, const char *text, const char *style, int size) {
+			const auto result = new QLabel(QString::fromUtf8(text), &back);
+			auto font = look.semibold;
+			font.setPixelSize(size);
+			result->setFont(font);
+			result->setAlignment(Qt::AlignCenter);
+			result->setStyleSheet(style);
+			result->setGeometry(rect);
+		};
+		view.setPlaces(top, button);
+		view.setNamed(named, false);
+		if (named) {
+			label(button, "Продолжить на русском", "background: #ffffff; color: #0b1420; border-radius: 6px", 14);
+			label(button.translated(0, 52), "Continue in English", "background: rgba(6, 14, 28, 150); color: #ffffff; border-radius: 6px", 14);
+		} else {
+			label(QRect(button.x(), top + 40, 300, 30), "Здесь QR-код и номер", dark ? "color: #ffffff" : "color: #000000", 17);
+			label(button, "Продолжить", "background: #40a7e3; color: #ffffff; border-radius: 6px", 14);
+		}
+		back.show();
+		back.activateWindow();
+		QTest::qWait(300);
+		back.grab().save(folder + '/' + name + ".png");
+	};
+	welcome("welcome", { 1440, 836 }, false, true);
+	welcome("welcome-dark", { 1440, 836 }, true, true);
+	welcome("welcome-usual", { 800, 576 }, false, true);
+	welcome("welcome-small", { 380, 480 }, false, true);
+	welcome("welcome-huge", { 2560, 1400 }, false, true);
+	welcome("sign-in", { 1440, 836 }, false, false);
+	welcome("sign-in-dark", { 1440, 836 }, true, false);
+	welcome("sign-in-usual", { 800, 576 }, false, false);
 
 	// By mouse and keys, as the user would.
 	auto page = Page(nullptr, look, sections, [] { qInfo("closed"); });

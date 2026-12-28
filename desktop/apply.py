@@ -23,7 +23,7 @@ def include(path, after, ours=INCLUDE):
 
 EDITS = [
     # --- Our files and the core.
-    ("Telegram/CMakeLists.txt", "    tray.cpp\n", "    pingo/pingo.cpp\n    pingo/pingo.h\n    pingo/pingo_card.cpp\n    pingo/pingo_card.h\n    pingo/pingo_kept.cpp\n    pingo/pingo_kept.h\n    pingo/pingo_lock.cpp\n    pingo/pingo_lock.h\n    pingo/pingo_news.cpp\n    pingo/pingo_news.h\n    pingo/pingo_page.cpp\n    pingo/pingo_page.h\n    pingo/pingo_pet.cpp\n    pingo/pingo_pet.h\n    pingo/pingo_show.cpp\n    pingo/pingo_show.h\n    pingo/pingo_skin.cpp\n    pingo/pingo_skin.h\n    pingo/pingo_snow.cpp\n    pingo/pingo_snow.h\n    pingo/pingo_unpack.cpp\n    pingo/pingo_unpack.h\n    pingo/pingo_update.cpp\n    pingo/pingo_update.h\n    tray.cpp\n", 1),
+    ("Telegram/CMakeLists.txt", "    tray.cpp\n", "    pingo/pingo.cpp\n    pingo/pingo.h\n    pingo/pingo_card.cpp\n    pingo/pingo_card.h\n    pingo/pingo_kept.cpp\n    pingo/pingo_kept.h\n    pingo/pingo_lock.cpp\n    pingo/pingo_lock.h\n    pingo/pingo_news.cpp\n    pingo/pingo_news.h\n    pingo/pingo_page.cpp\n    pingo/pingo_page.h\n    pingo/pingo_pet.cpp\n    pingo/pingo_pet.h\n    pingo/pingo_show.cpp\n    pingo/pingo_show.h\n    pingo/pingo_skin.cpp\n    pingo/pingo_skin.h\n    pingo/pingo_snow.cpp\n    pingo/pingo_snow.h\n    pingo/pingo_unpack.cpp\n    pingo/pingo_unpack.h\n    pingo/pingo_update.cpp\n    pingo/pingo_update.h\n    pingo/pingo_welcome.cpp\n    pingo/pingo_welcome.h\n    tray.cpp\n", 1),
     ("Telegram/CMakeLists.txt", "    qrc/emoji_1.qrc\n", "    qrc/pingo.qrc\n    qrc/emoji_1.qrc\n", 1),
     ("Telegram/CMakeLists.txt", "target_include_directories(Telegram PRIVATE ${src_loc})\n", """target_include_directories(Telegram PRIVATE ${src_loc} ${PINGO_CORE}/include)
 if (WIN32)
@@ -218,6 +218,120 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     (SRC + "window/notifications_manager.cpp", "	result.hideMessageText = hideEverything\n", "	result.hideMessageText = hideEverything\n		|| (peer && PingoGram::IsUnderPassword(peer->id))\n", 1),
     include(SRC + "dialogs/ui/dialogs_message_view.cpp", "dialogs/ui/dialogs_message_view.h", LOCK),
     (SRC + "dialogs/ui/dialogs_message_view.cpp", "	auto preview = item->toPreview(options);\n	_leftIcon", "	auto preview = item->toPreview(options);\n	if (PingoGram::IsUnderPassword(item->history()->peer->id)) {\n		preview = { .text = { u\"Закрыт паролем\"_q } };\n	}\n	_leftIcon", 1),
+
+    # --- The first screen and signing in: our photos, and a card for whatever Telegram asks.
+    (SRC + "intro/intro_step.h", "	[[nodiscard]] virtual bool hasBack() const;\n", "	[[nodiscard]] virtual bool hasBack() const;\n	[[nodiscard]] virtual bool pingoNamed() const {\n		return false;\n	}\n", 1),
+    (SRC + "intro/intro_step.cpp", "		_slideAnimation->setOverflowHidden(false);\n", "		// Not over the photos beside the card.\n		_slideAnimation->setOverflowHidden(true);\n", 1),
+    (SRC + "intro/intro_start.h", "	void setInnerFocus() override;\n\nprivate:\n	rpl::event_stream<> _nextButtonFocusRequests;\n", """	void setInnerFocus() override;
+	bool pingoNamed() const override {
+		return true;
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *e) override;
+
+private:
+	void start(const QString &languageId);
+
+	const object_ptr<Ui::RoundButton> _english;
+	rpl::event_stream<> _nextButtonFocusRequests;
+""", 1),
+    (SRC + "intro/intro_start.cpp", '#include "lang/lang_keys.h"\n', '#include "lang/lang_cloud_manager.h"\n#include "lang/lang_instance.h"\n#include "lang/lang_keys.h"\n', 1),
+    (SRC + "intro/intro_start.cpp", '#include "main/main_app_config.h"\n', '#include "main/main_app_config.h"\n#include "ui/widgets/buttons.h"\n#include "styles/style_intro.h"\n', 1),
+    (SRC + "intro/intro_start.cpp", """: Step(parent, account, data, true) {
+	setMouseTracking(true);
+	setTitleText(rpl::single(u"Telegram Desktop"_q));
+	setDescriptionText(tr::lng_intro_about());
+	show();
+}
+
+void StartWidget::submit() {
+	account().destroyStaleAuthorizationKeys();
+""", """: Step(parent, account, data)
+, _english(
+	this,
+	rpl::single(u"Continue in English"_q),
+	st::introNextButton) {
+	setMouseTracking(true);
+	_english->setBrushOverride(QColor(6, 14, 28, 150));
+	_english->setTextFgOverride(QColor(255, 255, 255));
+	_english->setClickedCallback([=] { start(u"en"_q); });
+	show();
+}
+
+void StartWidget::resizeEvent(QResizeEvent *e) {
+	Step::resizeEvent(e);
+	_english->moveToLeft(
+		contentLeft(),
+		contentTop()
+			+ st::introNextTop
+			+ st::introNextButton.height
+			+ st::introSettingsSkip);
+}
+
+void StartWidget::submit() {
+	start(u"ru"_q);
+}
+
+void StartWidget::start(const QString &languageId) {
+	if (Lang::LanguageIdOrDefault(Lang::Id()) != languageId) {
+		Lang::CurrentCloudManager().switchToLanguage(languageId);
+	}
+	account().destroyStaleAuthorizationKeys();
+""", 1),
+    (SRC + "intro/intro_start.cpp", "	return tr::lng_start_msgs();\n", "	return rpl::single(u\"Продолжить на русском\"_q);\n", 1),
+    include(SRC + "intro/intro_widget.cpp", "mainwindow.h", INCLUDE + SHOW),
+    include(SRC + "intro/intro_widget.h", "ui/rp_widget.h", '#include "pingo/pingo_welcome.h"\n'),
+    (SRC + "intro/intro_widget.h", "	const not_null<Main::Account*> _account;\n	std::optional<MTP::Sender> _api;\n", "	const not_null<Main::Account*> _account;\n	const not_null<PingoGram::Welcome*> _pingoWelcome;\n	std::optional<MTP::Sender> _api;\n", 1),
+    (SRC + "intro/intro_widget.cpp", ": RpWidget(parent)\n, _account(account)\n", ": RpWidget(parent)\n, _account(account)\n, _pingoWelcome(PingoGram::MakeWelcome(this, controller))\n", 1),
+    (SRC + "intro/intro_widget.cpp", "	getStep()->finishInit();\n", """	getStep()->finishInit();
+
+	const auto named = getStep()->pingoNamed();
+	_pingoWelcome->setNamed(named, (_stepHistory.size() > 1) || !isHidden());
+	_next->entity()->setBrushOverride(named
+		? std::make_optional(QBrush(Qt::white))
+		: std::nullopt);
+	_next->entity()->setTextFgOverride(named
+		? std::make_optional(QColor(0x0b, 0x14, 0x20))
+		: std::nullopt);
+""", 1),
+    (SRC + "intro/intro_widget.cpp", "!_resetAccount && !_terms && _nextShown,", "!_resetAccount && !_terms && _nextShown && !getStep()->pingoNamed(),", 3),
+    (SRC + "intro/intro_widget.cpp", "	auto hasCover = getStep()->hasCover();\n", "	auto hasCover = getStep()->pingoNamed();\n", 1),
+    (SRC + "intro/intro_widget.cpp", "	auto stepHasCover = getStep()->hasCover();\n", "	auto stepHasCover = getStep()->pingoNamed();\n	if (_changeLanguage) {\n		_changeLanguage->toggle(\n			!_resetAccount && !_terms && _nextShown && !stepHasCover,\n			anim::type::normal);\n	}\n", 1),
+    (SRC + "intro/intro_widget.cpp", "		const auto stepHasCover = getStep()->hasCover();\n", "		const auto stepHasCover = getStep()->pingoNamed();\n", 1),
+    (SRC + "intro/intro_widget.cpp", "	p.fillRect(e->rect(), st::windowBg);\n", "", 1),
+    # It covers everything, so it steps aside for the change between accounts.
+    (SRC + "intro/intro_widget.cpp", "void Widget::hideControls() {\n	getStep()->hide();\n", "void Widget::hideControls() {\n	getStep()->hide();\n	_pingoWelcome->hide();\n", 1),
+    (SRC + "intro/intro_widget.cpp", "void Widget::showControls() {\n	getStep()->show();\n", "void Widget::showControls() {\n	_pingoWelcome->show();\n	getStep()->show();\n", 1),
+    (SRC + "intro/intro_widget.cpp", "		step->setGeometry(rect());\n	}\n", "		step->setGeometry(rect());\n	}\n	_pingoWelcome->setGeometry(rect());\n", 1),
+    (SRC + "intro/intro_widget.cpp", "	const auto controlsTop = anim::interpolate(\n		_controlsTopFrom,\n		getStep()->hasCover() ? st::introCoverHeight : 0,\n		shown);\n	_settings->moveToRight(skip, controlsTop + skip);\n", """	const auto contentTop = getStep()->contentTop();
+	_pingoWelcome->setPlaces(
+		contentTop,
+		QRect(
+			(width() - st::introNextButton.width) / 2,
+			contentTop + st::introNextTop,
+			st::introNextButton.width,
+			st::introNextButton.height));
+	const auto card = _pingoWelcome->card();
+	const auto cardRight = width() - card.x() - card.width();
+	const auto cardBelow = height() - card.y() - card.height();
+	const auto controlsTop = card.y();
+	_settings->moveToRight(cardRight + skip, controlsTop + skip);
+""", 1),
+    (SRC + "intro/intro_widget.cpp", "			skip + _settings->width() + skip,\n", "			cardRight + skip + _settings->width() + skip,\n", 2),
+    (SRC + "intro/intro_widget.cpp", "	_back->moveToLeft(0, controlsTop);\n", "	_back->moveToLeft(card.x(), controlsTop);\n", 1),
+    (SRC + "intro/intro_widget.cpp", "			height() - st::introResetBottom - _resetAccount->height());\n", "			height() - cardBelow - st::introResetBottom - _resetAccount->height());\n", 1),
+    (SRC + "intro/intro_widget.cpp", "			height() - st::introTermsBottom - _terms->height());\n", "			height() - cardBelow - st::introTermsBottom - _terms->height());\n", 1),
+
+    # --- Our name where the program names itself, and shortcuts of its own beside those of the official one.
+    (SRC + "window/window_main_menu.cpp", '		u"Telegram Desktop"_q,\n		u"https://desktop.telegram.org"_q));\n', '		u"PingoGram"_q,\n		u"https://pingogram.github.io"_q));\n', 1),
+    (SRC + "window/notifications_manager_default.cpp", 'TextWithEntities{ u"Telegram Desktop"_q }', 'TextWithEntities{ u"PingoGram"_q }', 1),
+    (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram Desktop/Telegram.lnk"_q', 'u"PingoGram.lnk"_q', 1),
+    (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram Win (Unofficial)/Telegram.lnk"_q', 'u"PingoGram/PingoGram.lnk"_q', 1),
+    (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram.lnk"_q', 'u"PingoGram.lnk"_q', 2),
+    # The core is opened at once, so the user learns at once if it is not there.
+    include(SRC + "core/application.cpp", "core/application.h"),
+    (SRC + "core/application.cpp", "	startShortcuts();\n	emojiImages().start(\n", "	startShortcuts();\n	PingoGram::Start();\n	emojiImages().start(\n", 1),
 ]
 
 
@@ -237,6 +351,7 @@ PICTURES = {
     "pingo-nature-2.jpg": "pingo-nature-2.jpg",
     "pingo-nature-3.jpg": "pingo-nature-3.jpg",
     "pingo-nature-4.jpg": "pingo-nature-4.jpg",
+    "pingo-logo.png": "pingo-logo.png",
 }
 
 

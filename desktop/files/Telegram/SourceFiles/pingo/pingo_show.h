@@ -2,6 +2,7 @@
 #pragma once
 
 namespace Window {
+class Controller;
 class SessionController;
 } // namespace Window
 
@@ -12,6 +13,13 @@ class RpWidget;
 class UserData;
 
 namespace PingoGram {
+
+class Welcome;
+
+// The photos behind the first screen and signing in.
+[[nodiscard]] not_null<Welcome*> MakeWelcome(
+	not_null<Ui::RpWidget*> parent,
+	not_null<Window::Controller*> controller);
 
 // The settings of PingoGram over the whole window. The way back leads to the settings of Telegram.
 void ShowSettings(not_null<Window::SessionController*> controller);

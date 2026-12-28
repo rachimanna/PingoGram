@@ -1,7 +1,9 @@
 // PingoGram. GPL-3.0-or-later, as Telegram Desktop.
 #include "pingo/pingo.h"
 
+#include "base/call_delayed.h"
 #include "base/unixtime.h"
+#include "boxes/abstract_box.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_media_types.h"
@@ -17,12 +19,14 @@
 #include "pingo/pingo_kept.h"
 #include "pingo/pingo_pet.h"
 #include "settings.h"
+#include "ui/boxes/confirm_box.h"
 #include "ui/style/style_core_scale.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/fields/input_field.h"
 
 #include "pingo_core.h"
 
+#include <QtCore/QFile>
 #include <QtGui/QTextCursor>
 #include <QtWidgets/QMenu>
 
@@ -41,6 +45,7 @@ constexpr auto kSentByMe = uint32(8);
 constexpr auto kStoryNoForwards = uint32(2);
 constexpr auto kStoryCloseFriends = uint32(4);
 constexpr auto kReplyInMenu = 40;
+constexpr auto kSayAfter = crl::time(2000);
 
 // Grows with every change of the filter, so answers about messages get old. 0 while it is off.
 uint32 FilterNow = 0;
@@ -76,7 +81,11 @@ bool FilterKnown = false;
 		const auto path = (cWorkingDir() + u"tdata/pingo"_q).toUtf8();
 		auto status = int32_t(0);
 		const auto core = pingo_open(path.constData(), &status);
-		LOG(("Pingo: settings opened, status %1.").arg(status));
+		if (core) {
+			LOG(("Pingo: settings opened, status %1.").arg(status));
+		} else {
+			LOG(("Pingo Error: could not open the settings."));
+		}
 		return core;
 	}();
 	return result;
@@ -131,6 +140,18 @@ void FilterChanged() {
 }
 
 } // namespace
+
+void Start() {
+	if (Handle()) {
+		return;
+	}
+	const auto text = QFile::exists(cExeDir() + u"pingo_core.dll"_q)
+		? u"Функции PingoGram не работают: не открылись их настройки. Перезапустите компьютер, а если не поможет, установите PingoGram заново."_q
+		: u"Функции PingoGram не работают: рядом с программой нет файла pingo_core.dll. Установите PingoGram заново."_q;
+	base::call_delayed(kSayAfter, [=] {
+		Ui::show(Ui::MakeInformBox(text));
+	});
+}
 
 bool On(Switch which) {
 	const auto core = Handle();

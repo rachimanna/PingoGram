@@ -12,6 +12,14 @@ class QPainter;
 
 namespace PingoGram {
 
+// Snow over a photo. `crystals` is the strip with their pictures; time in seconds.
+void PaintSnowfall(
+	QPainter &p,
+	const QRectF &rect,
+	const QPixmap &crystals,
+	double scale,
+	double time);
+
 // Small snow for the chat: powder, crystals and a few large soft flakes, the same as on the phone. It only draws;
 // whoever owns it decides when. The time of a flake is worked out from the clock, so nothing is counted between frames.
 class Flakes final {

@@ -37,6 +37,8 @@ enum class Switch : uint32 {
 	Snowballs = 16,
 };
 
+// Opens the settings. Says so if the program was not put on the computer whole, for then nothing here would work.
+void Start();
 [[nodiscard]] bool On(Switch which);
 // Main thread only, as everything else that changes something.
 [[nodiscard]] rpl::producer<> Changes();

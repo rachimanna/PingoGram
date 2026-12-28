@@ -43,6 +43,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Messages]
 ru.WelcomeLabel1=Установка PingoGram
 ru.WelcomeLabel2=Программа появится на рабочем столе и в меню «Пуск». Если PingoGram открыт, он закроется.%n%nЕсли PingoGram уже стоит, обновятся только его файлы: вход и настройки останутся.
+ru.ClickNext=
 ru.ButtonNext=Установить
 ru.FinishedHeadingLabel=PingoGram установлен
 ru.FinishedLabel=Значок уже на рабочем столе.
@@ -50,6 +51,7 @@ ru.FinishedLabelNoIcons=Программа уже на компьютере.
 ru.ClickFinish=
 en.WelcomeLabel1=Install PingoGram
 en.WelcomeLabel2=The app will appear on the desktop and in the Start menu. If PingoGram is open, it will close.%n%nIf you already have PingoGram, only its files are updated: you stay signed in and keep your settings.
+en.ClickNext=
 en.ButtonNext=Install
 en.FinishedHeadingLabel=PingoGram is installed
 en.FinishedLabel=Its icon is on the desktop.

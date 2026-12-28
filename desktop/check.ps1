@@ -31,7 +31,14 @@ function Shot([string]$name) {
 	$canvas = [System.Drawing.Graphics]::FromImage($picture)
 	$canvas.CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
 	$picture.Save("$Shots\$name.png")
-	$canvas.Dispose(); $picture.Dispose()
+	# Also into the log, smaller: there it can be read without downloading anything.
+	$small = [System.Drawing.Bitmap]::new($picture, [int]($area.Width * 0.8), [int]($area.Height * 0.8))
+	$bytes = [System.IO.MemoryStream]::new()
+	$small.Save($bytes, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+	Write-Host "::group::Picture $name"
+	Write-Host "PICTURE $name $([Convert]::ToBase64String($bytes.ToArray()))"
+	Write-Host '::endgroup::'
+	$small.Dispose(); $canvas.Dispose(); $picture.Dispose()
 }
 
 # Opens the program and waits for its window, which it makes 1000x700 inside.

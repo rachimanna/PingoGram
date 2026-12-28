@@ -25,7 +25,53 @@ constexpr auto kFall = 760.;
 	return from + (till - from) * QRandomGenerator::global()->generateDouble();
 }
 
+// The same number for the same flake every time, 0 to 1.
+[[nodiscard]] double Chance(int which, int what) {
+	const auto value = std::sin(which * 127.1 + what * 311.7) * 43758.5453;
+	return value - std::floor(value);
+}
+
 } // namespace
+
+void PaintSnowfall(
+		QPainter &p,
+		const QRectF &rect,
+		const QPixmap &crystals,
+		double scale,
+		double time) {
+	constexpr auto kPowder = 52;
+	constexpr auto kCrystals = 10;
+	p.save();
+	p.setClipRect(rect, Qt::IntersectClip);
+	p.setPen(Qt::NoPen);
+	const auto opacity = p.opacity();
+	for (auto i = 0; i != kPowder + kCrystals; ++i) {
+		// The large ones are near, so they fall faster.
+		const auto crystal = (i >= kPowder);
+		const auto closeness = crystal ? 1. : Chance(i, 1);
+		const auto size = scale * (crystal
+			? (12. + 10. * Chance(i, 1))
+			: (2. + 4. * closeness));
+		const auto speed = scale * (crystal ? 34. : (14. + 22. * closeness));
+		const auto high = rect.height() + 2 * size;
+		const auto y = std::fmod(Chance(i, 2) * high + time * speed, high) - size;
+		const auto sway = std::sin(time * (0.4 + Chance(i, 3) * 0.6) + i) * scale * 14.;
+		const auto x = Chance(i, 4) * rect.width() + sway;
+		p.setOpacity(opacity * (crystal ? 0.9 : (0.4 + 0.5 * Chance(i, 5))));
+		const auto place = QRectF(rect.x() + x, rect.y() + y, size, size);
+		if (crystal) {
+			const auto side = crystals.height();
+			p.drawPixmap(
+				place,
+				crystals,
+				QRectF((i % (crystals.width() / side)) * side, 0., side, side));
+		} else {
+			p.setBrush(Qt::white);
+			p.drawEllipse(place);
+		}
+	}
+	p.restore();
+}
 
 Flakes::Flakes() {
 	_flakes.reserve(kMost);
