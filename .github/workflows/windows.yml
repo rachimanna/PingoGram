@@ -151,6 +151,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # Telegram's own list. Without this the disk is full after three quarters of the files.
+      - name: Free disk space
+        shell: pwsh
+        run: |
+          $before = (Get-PSDrive C).Free / 1GB
+          Remove-Item "C:\Android\android-sdk", "C:\Program Files\dotnet", "C:\Miniconda", "C:\msys64", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup", "C:\Program Files\PostgreSQL", "C:\PostgreSQL", "C:\Program Files\MongoDB", "C:\Program Files\MySQL" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "C:\ghcup", "C:\cabal", "C:\Program Files\LLVM", "C:\vcpkg", "C:\tools\kotlinc", "C:\tools\php", "C:\tools\Apache24", "C:\selenium", "C:\SeleniumWebDrivers", "C:\Program Files\R", "C:\rtools*" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item C:\hostedtoolcache\windows\Go*, C:\hostedtoolcache\windows\Ruby*, C:\hostedtoolcache\windows\PyPy*, C:\hostedtoolcache\windows\Java_* -Recurse -Force -ErrorAction SilentlyContinue
+          '{0:N1} GB -> {1:N1} GB free' -f $before, ((Get-PSDrive C).Free / 1GB)
+          exit 0
+
       - name: Get Telegram
         shell: bash
         run: |
@@ -189,7 +200,13 @@ jobs:
             -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON ^
             -D PINGO_BUILD=${{ github.run_number }} ^
             -D PINGO_CORE=C:/TBuild/core || exit /b 1
-          cmake --build ..\out --config Release --parallel --target Telegram || exit /b 1
+          rem After an error it goes on with the other files, so one run shows all the errors.
+          cmake --build ..\out --config Release --parallel --target Telegram -- -k 0 || exit /b 1
+
+      - name: Disk space left
+        if: always()
+        shell: pwsh
+        run: "'{0:N1} GB free' -f ((Get-PSDrive C).Free / 1GB)"
 
       - name: Pack
         shell: bash
