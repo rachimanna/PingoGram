@@ -424,6 +424,10 @@ void Updater::place() {
 
 } // namespace
 
+int Build() {
+	return PINGO_BUILD;
+}
+
 void WatchUpdates() {
 	if (PINGO_BUILD > 0 && !Instance()) {
 		Instance() = new Updater();

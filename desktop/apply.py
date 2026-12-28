@@ -329,6 +329,29 @@ void StartWidget::start(const QString &languageId) {
     (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram Desktop/Telegram.lnk"_q', 'u"PingoGram.lnk"_q', 1),
     (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram Win (Unofficial)/Telegram.lnk"_q', 'u"PingoGram/PingoGram.lnk"_q', 1),
     (SRC + "platform/win/windows_app_user_model_id.cpp", 'u"Telegram.lnk"_q', 'u"PingoGram.lnk"_q', 2),
+    include(SRC + "boxes/about_box.cpp", "boxes/about_box.h", '#include "pingo/pingo_update.h"\n'),
+    (SRC + "boxes/about_box.cpp", '	box->setTitle(u"Telegram Desktop"_q);\n', '	box->setTitle(u"PingoGram"_q);\n', 1),
+    (SRC + "boxes/about_box.cpp", """	return tr::lng_about_text1(
+		lt_api_link,
+		tr::lng_about_text1_api(tr::url(u"https://core.telegram.org/api"_q)),
+		tr::marked);
+""", """	return rpl::single(TextWithEntities{ u"Сборка %1. Сделан на основе Telegram Desktop."_q.arg(
+		PingoGram::Build()) });
+""", 1),
+    (SRC + "window/main_window.cpp", 'user.isEmpty() ? u"Telegram"_q : user;', 'user.isEmpty() ? u"PingoGram"_q : user;', 1),
+    (SRC + "window/window_saved_windows.cpp", '(user.isEmpty() ? u"Telegram"_q : user)', '(user.isEmpty() ? u"PingoGram"_q : user)', 1),
+    (SRC + "window/window_restore_shell.cpp", 'value.isEmpty()) ? u"Telegram"_q : value', 'value.isEmpty()) ? u"PingoGram"_q : value', 1),
+    (SRC + "core/crash_report_window.cpp", 'title.isEmpty() ? u"Telegram"_q : title', 'title.isEmpty() ? u"PingoGram"_q : title', 1),
+    (SRC + "settings/sections/settings_notifications.cpp", 'elided(u"Telegram Desktop"_q, ', 'elided(u"PingoGram"_q, ', 1),
+    # These words come from Telegram's servers in the language of the user.
+    (SRC + "tray.cpp", ": tr::lng_open_from_tray(tr::now);\n", ': tr::lng_open_from_tray(tr::now).replace(u"Telegram"_q, u"PingoGram"_q);\n', 1),
+    (SRC + "tray.cpp", "	_tray.addAction(tr::lng_quit_from_tray(), [] { Core::Quit(); });\n", """	_tray.addAction(
+		tr::lng_quit_from_tray() | rpl::map([](QString text) {
+			return text.replace(u"Telegram"_q, u"PingoGram"_q);
+		}),
+		[] { Core::Quit(); });
+""", 1),
+    (SRC + "platform/win/integration_win.cpp", "tr::lng_quit_from_tray(tr::now).toStdWString()", 'tr::lng_quit_from_tray(tr::now).replace(u"Telegram"_q, u"PingoGram"_q).toStdWString()', 1),
     # The core is opened at once, so the user learns at once if it is not there.
     include(SRC + "core/application.cpp", "core/application.h"),
     (SRC + "core/application.cpp", "	startShortcuts();\n	emojiImages().start(\n", "	startShortcuts();\n	PingoGram::Start();\n	emojiImages().start(\n", 1),
