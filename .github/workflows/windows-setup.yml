@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       build: ${{ steps.which.outputs.build }}
+      run: ${{ steps.which.outputs.run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -87,11 +88,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: PingoGram-Windows
           path: PingoGram
+          run-id: ${{ needs.setup.outputs.run }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: PingoGram-Setup

@@ -238,5 +238,6 @@ jobs:
     uses: ./.github/workflows/windows-setup.yml
     with:
       run: ${{ github.run_id }}
-      build: ${{ github.run_number }}
+      # GitHub keeps it as text, and a number is wanted: with text the job does not even start.
+      build: ${{ fromJSON(github.run_number) }}
       publish: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/claude/hopeful-goldberg-0nci7q' && contains(github.event.head_commit.message, '[publish-windows]'))) }}
