@@ -105,7 +105,7 @@ void Scatter(
 	for (auto i = 0; i != 7; ++i) {
 		const auto side = i / 3. - 1.;
 		const auto high = strength * (7. + (i * 5 % 7) * 1.6);
-		const auto far = strength * (side * 11. + way * 5.);
+		const auto away = strength * (side * 11. + way * 5.);
 		const auto life = 3.4 + (i * 3 % 5) * 0.5;
 		if (since < 0. || since > life) {
 			continue;
@@ -113,7 +113,7 @@ void Scatter(
 		const auto u = since / life;
 		to.push_back({
 			.source = QRectF(36. + 15. * (i % 3), 0., 15., 15.),
-			.place = QPointF(x + far * u, 4. * high * u * (1. - u) - 1.),
+			.place = QPointF(x + away * u, 4. * high * u * (1. - u) - 1.),
 			.size = 5.,
 			.light = std::min(1., (1. - u) * 4.),
 		});
@@ -187,8 +187,8 @@ void Smoke(
 	};
 	const auto start = hand(17., 21.);
 	const auto end = QPointF(width / 2. + walk * part->target, kDepth - 2.);
-	const auto far = std::abs(end.x() - start.x());
-	const auto air = std::clamp(far / 26., 5., 7.9);
+	const auto away = std::abs(end.x() - start.x());
+	const auto air = std::clamp(away / 26., 5., 7.9);
 	const auto landed = at - kRelease - air;
 	auto ball = QPointF();
 	if (at < kRelease) {
@@ -218,7 +218,7 @@ void Smoke(
 		}
 	} else {
 		const auto u = std::min((at - kRelease) / air, 1.);
-		const auto high = 10. + far * 0.09;
+		const auto high = 10. + away * 0.09;
 		ball = QPointF(
 			start.x() + (end.x() - start.x()) * u,
 			start.y() + (end.y() - start.y()) * u * u

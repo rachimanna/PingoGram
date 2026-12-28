@@ -996,9 +996,9 @@ void Page::paintSnow(QPainter &p, const QRectF &rect) {
 	for (auto i = 0; i != kFlakes + kCrystals; ++i) {
 		// The large ones are near, so they fall faster.
 		const auto crystal = (i >= kFlakes);
-		const auto near = crystal ? 1. : Chance(i, 1);
-		const auto size = px(crystal ? (12. + 10. * Chance(i, 1)) : (2. + 4. * near));
-		const auto speed = px(crystal ? 34. : (14. + 22. * near));
+		const auto closeness = crystal ? 1. : Chance(i, 1);
+		const auto size = px(crystal ? (12. + 10. * Chance(i, 1)) : (2. + 4. * closeness));
+		const auto speed = px(crystal ? 34. : (14. + 22. * closeness));
 		const auto high = rect.height() + 2 * size;
 		const auto y = std::fmod(Chance(i, 2) * high + time * speed, high) - size;
 		const auto sway = std::sin(time * (0.4 + Chance(i, 3) * 0.6) + i) * px(14);

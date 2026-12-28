@@ -30,22 +30,22 @@ constexpr auto kFall = 760.;
 Flakes::Flakes() {
 	_flakes.reserve(kMost);
 	for (auto i = 0; i != kMost; ++i) {
-		const auto near = (i % 7 == 0);
-		const auto crystal = !near && (i % 3 == 0);
+		const auto close = (i % 7 == 0);
+		const auto crystal = !close && (i % 3 == 0);
 		_flakes.push_back({
 			.picture = crystal ? (i / 3 % 6) : -1,
-			.size = near
+			.size = close
 				? Between(9., 14.)
 				: crystal
 				? Between(8., 12.)
 				: Between(3.5, 6.5),
-			.light = near ? 0.55 : crystal ? 0.85 : 0.8,
+			.light = close ? 0.55 : crystal ? 0.85 : 0.8,
 			.x = std::fmod(i * 0.618, 1.),
 			.sway = Between(7., 18.),
 			.shift = Between(0., 2. * kPi),
 			.angle = Between(0., 360.),
 			.spin = Between(90., 240.) * ((i % 2) ? 1. : -1.),
-			.seconds = near
+			.seconds = close
 				? Between(9., 12.)
 				: crystal
 				? Between(12., 17.)
