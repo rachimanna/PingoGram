@@ -1,0 +1,176 @@
+name: Build PingoGram for Mac
+
+# The libraries come from "mac-libraries", which has to be done once for a version of Telegram.
+on:
+  push:
+    paths:
+      - desktop/**
+      # These belong to mac-setup and to Windows.
+      - '!desktop/mac/**'
+      - '!desktop/setup.iss'
+      - '!desktop/setup_art.py'
+      - '!desktop/check.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: mac
+
+env:
+  ROOT: /Users/runner/TBuild
+
+jobs:
+  core:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[windows]')
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test the Rust core
+        working-directory: core
+        run: cargo test --release
+      - name: Build it as a library of its own, for both processors
+        working-directory: core
+        env:
+          RUSTFLAGS: -C link-arg=-Wl,-install_name,@rpath/libpingo_core.dylib
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo rustc --release --lib --crate-type cdylib --target $target
+          done
+          mkdir ../out
+          lipo -create target/{aarch64,x86_64}-apple-darwin/release/libpingo_core.dylib -output ../out/libpingo_core.dylib
+          lipo -archs ../out/libpingo_core.dylib
+          otool -L ../out/libpingo_core.dylib
+          cp -R include ../out/include
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-core
+          path: out
+          retention-days: 3
+
+  app:
+    needs: core
+    runs-on: macos-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sw_vers; xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h /
+          now=$(readlink -f "$(xcode-select -p)/../..")
+          for app in /Applications/Xcode*.app; do
+            if [ "$(readlink -f "$app")" != "$now" ]; then sudo rm -rf "$app"; fi
+          done
+          sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator ~/Library/Android /usr/local/share/dotnet ~/.dotnet || true
+          sudo mdutil -a -i off || true
+          df -h /
+
+      - name: Get Telegram
+        id: telegram
+        run: |
+          brew install ninja pkg-config ccache
+          mkdir -p "$ROOT"
+          tag=$(cat desktop/TELEGRAM_VERSION)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules --jobs 8 --branch "$tag" https://github.com/telegramdesktop/tdesktop.git "$ROOT/tdesktop"
+          python3 desktop/apply.py "$ROOT/tdesktop"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-core
+          path: /Users/runner/TBuild/core
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            /Users/runner/TBuild/Libraries
+            /Users/runner/TBuild/ThirdParty
+          key: mac-libs-${{ steps.telegram.outputs.tag }}
+          fail-on-cache-miss: true
+
+      # What the last run compiled, so a mistake in one file does not cost hours again.
+      - uses: actions/cache/restore@v4
+        with:
+          path: /Users/runner/TBuild/ccache
+          key: mac-made-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mac-made-${{ matrix.arch }}-
+
+      - name: Build
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          CCACHE_DIR: /Users/runner/TBuild/ccache
+          CCACHE_MAXSIZE: 1200M
+          CCACHE_COMPILERCHECK: content
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+        run: |
+          cd "$ROOT/tdesktop/Telegram"
+          # The second list is for the tools that work during the build, and for the helper.
+          ./configure.sh -GNinja \
+            -D CMAKE_BUILD_TYPE=Release \
+            -D "CMAKE_OSX_ARCHITECTURES=x86_64;arm64" \
+            -D DESKTOP_APP_MAC_ARCH=${{ matrix.arch }} \
+            -D TDESKTOP_API_ID=$TG_API_ID \
+            -D TDESKTOP_API_HASH=$TG_API_HASH \
+            -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
+            -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
+            -D "CMAKE_CXX_FLAGS=-Xclang -fno-pch-timestamp" \
+            -D "CMAKE_OBJCXX_FLAGS=-Xclang -fno-pch-timestamp" \
+            -D CMAKE_C_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -D CMAKE_OBJCXX_COMPILER_LAUNCHER=ccache \
+            -D PINGO_BUILD=${{ github.run_number }} \
+            -D PINGO_CORE="$ROOT/core"
+          # After an error it goes on with the other files, so one run shows all the errors.
+          cmake --build ../out --target Telegram --parallel -- -k 0
+
+      - name: What is left
+        if: always()
+        run: |
+          df -h /
+          CCACHE_DIR="$ROOT/ccache" ccache -s || true
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: /Users/runner/TBuild/ccache
+          key: mac-made-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # In an archive: without one the files lose the right to be run.
+      - name: Pack
+        run: |
+          find "$ROOT/tdesktop/out/PingoGram.app" -type f | head -40
+          tar -czf app-${{ matrix.arch }}.tar.gz -C "$ROOT/tdesktop/out" PingoGram.app
+          ls -la app-*.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PingoGram-Mac-${{ matrix.arch }}
+          path: app-${{ matrix.arch }}.tar.gz
+          compression-level: 0
+          retention-days: 14
+
+  # One program of the two, the check and the release, apart from the long build: a mistake there does not cost it.
+  setup:
+    needs: app
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/mac-setup.yml
+    with:
+      run: ${{ github.run_id }}
+      # GitHub keeps it as text, and a number is wanted: with text the job does not even start.
+      build: ${{ fromJSON(github.run_number) }}
+      publish: ${{ github.event_name == 'push' && github.ref == 'refs/heads/claude/hopeful-goldberg-0nci7q' && contains(github.event.head_commit.message, '[publish-mac]') }}

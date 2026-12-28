@@ -30,6 +30,12 @@ if (WIN32)
     # Qt asks the system for names of servers through the second one.
     target_link_libraries(Telegram PRIVATE ${PINGO_CORE}/pingo_core.dll.lib dnsapi)
     target_link_options(Telegram PRIVATE /DELAYLOAD:pingo_core.dll)
+elseif (APPLE)
+    # As an option, not as a library: CMake would add the folder of this computer to the paths of the program.
+    target_link_options(Telegram PRIVATE ${PINGO_CORE}/libpingo_core.dylib)
+    add_custom_command(TARGET Telegram PRE_LINK
+        COMMAND mkdir -p $<TARGET_FILE_DIR:Telegram>/../Frameworks
+        COMMAND cp ${PINGO_CORE}/libpingo_core.dylib $<TARGET_FILE_DIR:Telegram>/../Frameworks/)
 endif()
 set(PINGO_BUILD 0 CACHE STRING "Number of this build of PingoGram. Without it the program looks for no updates.")
 set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE_DEFINITIONS PINGO_BUILD=${PINGO_BUILD})
@@ -44,6 +50,37 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     (SRC + "platform/win/windows_app_user_model_id.cpp", 'L"Telegram.TelegramDesktop";', 'L"PingoGram.Desktop";', 1),
     ("Telegram/Resources/winrc/Telegram.rc", '"Telegram FZ-LLC"', '"PingoGram"', 1),
     ("Telegram/Resources/winrc/Telegram.rc", '"Telegram Desktop"', '"PingoGram"', 2),
+
+    # --- The Mac: its own name there too, and it starts again by itself, for Telegram's updater is not in it.
+    ("Telegram/CMakeLists.txt", '        set(bundle_identifier "com.tdesktop.Telegram")\n    endif()\n    set(bundle_entitlements "Telegram.entitlements")\n    set(output_name "Telegram")\n', '        set(bundle_identifier "io.github.pingogram.desktop")\n    endif()\n    set(bundle_entitlements "Telegram.entitlements")\n    set(output_name "Telegram")\n    if (APPLE)\n        set(output_name "PingoGram")\n    endif()\n', 1),
+    ("Telegram/CMakeLists.txt", "        en\n        de\n", "        en\n        ru\n        de\n", 1),
+    ("Telegram/Telegram.plist", "Telegram Desktop messaging app", "PingoGram", 1),
+    ("Telegram/Telegram.plist", "We need access to your microphone so that you can record voice messages and make calls.", "Микрофон нужен для голосовых сообщений и звонков.", 1),
+    ("Telegram/Telegram.plist", "We need access to your camera so that you can record video messages and make video calls.", "Камера нужна для видеосообщений и видеозвонков.", 1),
+    ("Telegram/Telegram.plist", "We need access to your location so that you can send your current locations.", "Геопозиция нужна, чтобы отправить её в чат.", 1),
+    ("Telegram/Telegram.plist", "We need access to Bluetooth so that you can sign in with a passkey from your phone over a QR code.", "Bluetooth нужен, чтобы войти с ключом доступа на телефоне по QR-коду.", 1),
+    (SRC + "platform/mac/global_menu_mac.mm", ': u"Telegram"_q;', ': u"PingoGram"_q;', 1),
+    (SRC + "platform/mac/global_menu_mac.mm", 'addMenu(u"Telegram"_q)', 'addMenu(u"PingoGram"_q)', 1),
+    (SRC + "platform/mac/global_menu_mac.mm", 'u"About Telegram"_q', 'u"About PingoGram"_q', 1),
+    (SRC + "platform/mac/global_menu_mac.mm", 'u"Show Telegram"_q', 'u"Show PingoGram"_q', 1),
+    (SRC + "platform/mac/global_menu_mac.mm", "tr::lng_mac_menu_show(tr::now)", 'tr::lng_mac_menu_show(tr::now).replace(u"Telegram"_q, u"PingoGram"_q)', 1),
+    (SRC + "platform/mac/launcher_mac.mm", """#ifdef OS_MAC_STORE
+	// In AppStore version we don't have Updater.
+	// We just relaunch our app.
+	if (action == UpdaterLaunch::JustRelaunch) {
+""", """	// There is no Updater here. We just relaunch our app.
+	if (action == UpdaterLaunch::JustRelaunch) {
+		NSArray *again = cRestartingToSettings() ? @[@"-tosettings"] : @[];
+""", 1),
+    (SRC + "platform/mac/launcher_mac.mm", "dictionaryWithObject:[NSArray array] forKey", "dictionaryWithObject:again forKey", 1),
+    (SRC + "platform/mac/launcher_mac.mm", "		return true;\n	}\n#endif // OS_MAC_STORE\n", "		return true;\n	}\n", 1),
+    (SRC + "platform/mac/specific_mac.mm", """@"Telegram Desktop can't start from here";""", '@"Перенесите PingoGram в «Программы»";', 1),
+    (SRC + "platform/mac/specific_mac.mm", """@"macOS started this copy of Telegram Desktop "
+		@"from a read-only temporary location (App Translocation), so it "
+		@"can't use its own folder. Please reinstall the app and launch it "
+		@"again.";""", """@"Отсюда macOS не даёт программе работать. "
+		@"Перетащите PingoGram в папку «Программы» и откройте её там.";""", 1),
+    (SRC + "platform/mac/specific_mac.mm", '[alert addButtonWithTitle:@"Quit"]', '[alert addButtonWithTitle:@"Закрыть"]', 1),
 
     # --- Deleted messages stay, with a word in front of the time.
     include(SRC + "data/data_session.cpp", "data/data_session.h"),

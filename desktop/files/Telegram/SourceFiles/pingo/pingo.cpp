@@ -145,9 +145,14 @@ void Start() {
 	if (Handle()) {
 		return;
 	}
-	const auto text = QFile::exists(cExeDir() + u"pingo_core.dll"_q)
-		? u"Функции PingoGram не работают: не открылись их настройки. Перезапустите компьютер, а если не поможет, установите PingoGram заново."_q
-		: u"Функции PingoGram не работают: рядом с программой нет файла pingo_core.dll. Установите PingoGram заново."_q;
+#ifdef Q_OS_WIN
+	const auto lost = !QFile::exists(cExeDir() + u"pingo_core.dll"_q);
+#else // Q_OS_WIN
+	const auto lost = false; // The program does not even start without it.
+#endif // Q_OS_WIN
+	const auto text = lost
+		? u"Функции PingoGram не работают: рядом с программой нет файла pingo_core.dll. Установите PingoGram заново."_q
+		: u"Функции PingoGram не работают: не открылись их настройки. Перезапустите компьютер, а если не поможет, установите PingoGram заново."_q;
 	base::call_delayed(kSayAfter, [=] {
 		Ui::show(Ui::MakeInformBox(text));
 	});

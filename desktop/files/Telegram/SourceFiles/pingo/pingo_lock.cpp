@@ -40,6 +40,20 @@ namespace {
 constexpr auto kSalt = 32;
 constexpr auto kCloseAfter = 5 * 60 * crl::time(1000);
 
+// What the computer itself has in the place of the password.
+[[nodiscard]] QString SystemWords(
+		[[maybe_unused]] base::SystemUnlockAvailability status) {
+#ifdef Q_OS_MAC
+	return status.withBiometrics
+		? u"Войти по Touch ID"_q
+		: status.withCompanion
+		? u"Войти с Apple Watch"_q
+		: u"Войти с паролем от Mac"_q;
+#else // Q_OS_MAC
+	return u"Войти через Windows Hello"_q;
+#endif // Q_OS_MAC
+}
+
 [[nodiscard]] QString PasswordPath() {
 	return cWorkingDir() + u"tdata/pingo-lock"_q;
 }
@@ -231,11 +245,12 @@ void FillPassword(
 	const auto hello = box->addRow(
 		object_ptr<Ui::SlideWrap<Ui::LinkButton>>(
 			box,
-			object_ptr<Ui::LinkButton>(box, u"Войти через Windows Hello"_q)));
+			object_ptr<Ui::LinkButton>(box, SystemWords({}))));
 	hello->hide(anim::type::instant);
 	base::SystemUnlockStatus(
 		true
 	) | rpl::on_next([=](base::SystemUnlockAvailability status) {
+		hello->entity()->setText(SystemWords(status));
 		hello->toggle(status.available, anim::type::instant);
 	}, hello->lifetime());
 	const auto weak = base::make_weak(box);

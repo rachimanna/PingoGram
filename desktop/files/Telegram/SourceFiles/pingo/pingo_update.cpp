@@ -15,6 +15,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QProcess>
 #include <QtCore/QSaveFile>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -35,7 +36,11 @@ constexpr auto kSilence = 30 * 1000;
 constexpr auto kMostBytes = qint64(1024) * 1024 * 1024;
 constexpr auto kMegabyte = 1024 * 1024;
 
+#ifdef Q_OS_MAC
+const auto kList = u"https://github.com/pingogram/pingogram.github.io/releases/download/mac-feed/mac.json"_q;
+#else // Q_OS_MAC
 const auto kList = u"https://github.com/pingogram/pingogram.github.io/releases/download/windows-feed/windows.json"_q;
+#endif // Q_OS_MAC
 const auto kFiles = u"https://github.com/pingogram/pingogram.github.io/releases/download/"_q;
 
 struct Version {
@@ -75,6 +80,71 @@ struct Version {
 	}
 	return result;
 }
+
+#ifdef Q_OS_MAC
+
+// The whole PingoGram.app changes its place with the new one. The old one stays in the folder until the next start:
+// the program that runs still reads from it.
+[[nodiscard]] bool Install(const QString &archive, const QString &unpacked) {
+	const auto run = [](const QString &program, const QStringList &arguments) {
+		return QProcess::execute(program, arguments) == 0;
+	};
+	const auto now = cExeDir() + cExeName();
+	const auto fresh = unpacked + u"/PingoGram.app"_q;
+	const auto old = unpacked + u"/old"_q;
+	if (!QDir().mkpath(unpacked)
+		|| !run(u"/usr/bin/ditto"_q, { u"-x"_q, u"-k"_q, archive, unpacked })
+		|| !QFile::exists(fresh + u"/Contents/MacOS/PingoGram"_q)) {
+		return false;
+	}
+	// The system marks whatever a program downloads, and would ask again whether to open it.
+	run(u"/usr/bin/xattr"_q, { u"-dr"_q, u"com.apple.quarantine"_q, fresh });
+	if (!QFile::rename(now, old)) {
+		return false;
+	} else if (!QFile::rename(fresh, now)) {
+		QFile::rename(old, now);
+		return false;
+	}
+	return true;
+}
+
+void Clean(const QString &unpacked) {
+	QDir(unpacked).removeRecursively();
+}
+
+const auto kWhereTo = u"Не получилось заменить программу. Перенесите PingoGram в «Программы» и попробуйте ещё раз."_q;
+
+#else // Q_OS_MAC
+
+[[nodiscard]] bool Install(const QString &archive, const QString &unpacked) {
+	const auto name = cExeName();
+	auto names = Unpack(archive, unpacked);
+	if (!names) {
+		return false;
+	}
+	// The user may call the program otherwise. It comes last: with it the update is there.
+	const auto own = u"PingoGram.exe"_q;
+	const auto i = std::find(names->begin(), names->end(), own);
+	if (i == names->end()) {
+		return false;
+	}
+	names->erase(i);
+	if (name != own
+		&& !QFile::rename(unpacked + '/' + own, unpacked + '/' + name)) {
+		return false;
+	}
+	names->push_back(name);
+	return PutInPlace(*names, unpacked, cExeDir());
+}
+
+void Clean(const QString &unpacked) {
+	RemoveOld(cExeDir());
+	QDir(unpacked).removeRecursively();
+}
+
+const auto kWhereTo = u"Не получилось заменить файлы. Переместите папку PingoGram, например, в «Документы» и попробуйте ещё раз."_q;
+
+#endif // Q_OS_MAC
 
 class Updater final : public QObject {
 public:
@@ -203,11 +273,9 @@ void NewsLayer::closeHook() {
 }
 
 Updater::Updater() {
-	const auto folder = cExeDir();
-	crl::async([=, archive = archive(), unpacked = unpacked()] {
-		RemoveOld(folder);
+	crl::async([archive = archive(), unpacked = unpacked()] {
 		QFile::remove(archive);
-		QDir(unpacked).removeRecursively();
+		Clean(unpacked);
 	});
 	_offering.setSingleShot(true);
 	connect(&_asking, &QTimer::timeout, this, [=] { ask(); });
@@ -225,7 +293,11 @@ QString Updater::archive() const {
 
 // On the same disk as the program, so its files only change their places.
 QString Updater::unpacked() const {
+#ifdef Q_OS_MAC
+	return cExeDir() + u".pingo-new"_q;
+#else // Q_OS_MAC
 	return cExeDir() + u"pingo-new"_q;
+#endif // Q_OS_MAC
 }
 
 void Updater::set(State state) {
@@ -383,33 +455,24 @@ void Updater::load() {
 
 void Updater::place() {
 	set({ News::Stage::Placing, 1., u"Ставлю"_q });
-	const auto name = cExeName();
-	const auto folder = cExeDir();
-	crl::async([=, archive = archive(), unpacked = unpacked()] {
+	crl::async([archive = archive(), unpacked = unpacked()] {
 		QDir(unpacked).removeRecursively();
-		auto names = Unpack(archive, unpacked);
-		auto done = false;
-		if (names) {
-			// The user may call the program otherwise. It comes last: with it the update is there.
-			const auto own = u"PingoGram.exe"_q;
-			const auto i = std::find(names->begin(), names->end(), own);
-			if (i != names->end()) {
-				names->erase(i);
-				if (name == own
-					|| QFile::rename(unpacked + '/' + own, unpacked + '/' + name)) {
-					names->push_back(name);
-					done = PutInPlace(*names, unpacked, folder);
-				}
-			}
-		}
+		const auto done = Install(archive, unpacked);
 		QFile::remove(archive);
-		QDir(unpacked).removeRecursively();
+#ifdef Q_OS_MAC
+		const auto keep = done;
+#else // Q_OS_MAC
+		const auto keep = false;
+#endif // Q_OS_MAC
+		if (!keep) {
+			QDir(unpacked).removeRecursively();
+		}
 		crl::on_main([=] {
 			const auto updater = Instance();
 			if (!updater) {
 				return;
 			} else if (!done) {
-				updater->failed(u"Не получилось заменить файлы. Переместите папку PingoGram, например, в «Документы» и попробуйте ещё раз."_q);
+				updater->failed(kWhereTo);
 				return;
 			}
 			updater->set({

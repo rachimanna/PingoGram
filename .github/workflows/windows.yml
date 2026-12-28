@@ -8,6 +8,7 @@ on:
       - '!desktop/setup.iss'
       - '!desktop/setup_art.py'
       - '!desktop/check.ps1'
+      - '!desktop/mac/**'
   workflow_dispatch:
 
 permissions:
@@ -18,6 +19,8 @@ concurrency: windows
 
 jobs:
   core:
+    # A message with [mac] is about the Mac alone.
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[mac]')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +46,7 @@ jobs:
           retention-days: 3
 
   libraries:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[mac]')
     runs-on: windows-latest
     timeout-minutes: 355
     outputs:
