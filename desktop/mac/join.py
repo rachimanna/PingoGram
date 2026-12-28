@@ -85,6 +85,7 @@ print(f"For macOS {info['LSMinimumSystemVersion']} and later")
 
 # The names of our functions in the program are of no use to anyone and take a lot of place. Not in the helper: the
 # program knows it by its signature.
+run("size", "-m", "-arch", "arm64", to / PROGRAM)
 run("strip", "-x", to / PROGRAM)
 # Without "runtime": with it the system would not let in our library, for no one's certificate is on it.
 sign_mac.sign(to, "-", telegram / "Telegram/Telegram/Telegram.entitlements")

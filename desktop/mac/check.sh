@@ -47,7 +47,7 @@ stop() {
 finish() {
 	pkill -x PingoGram 2>/dev/null || true
 	tail -n 40 "$data/log.txt" 2>/dev/null || true
-	ls -t ~/Library/Logs/DiagnosticReports/PingoGram* 2>/dev/null | head -1 | while read -r fall; do head -c 6000 "$fall"; done
+	ls -t ~/Library/Logs/DiagnosticReports/PingoGram* 2>/dev/null | head -1 | while read -r fall; do head -c 6000 "$fall"; done || true
 }
 trap finish EXIT
 
@@ -86,3 +86,15 @@ echo "Kept before $before, after a click $off, after another $on"
 if [ "$before" = "$off" ] || [ "$off" = "$on" ]; then echo "::error::The switch does not work"; exit 1; fi
 stop
 echo "The switch works"
+
+# After some settings the program closes and opens again. This time it takes the folder of its own.
+unset PINGO_TRY_SETTINGS
+PINGO_TRY_RESTART=1 "$app/Contents/MacOS/PingoGram" -workdir "$data" >/dev/null 2>&1 &
+pid=$!
+for _ in $(seq 30); do sleep 1; kill -0 $pid 2>/dev/null || break; done
+if kill -0 $pid 2>/dev/null; then echo "::error::PingoGram does not close to start again"; exit 1; fi
+for _ in $(seq 20); do sleep 1; pgrep -x PingoGram >/dev/null && break; done
+pgrep -x PingoGram || { echo "::error::PingoGram closed and did not open again"; exit 1; }
+sleep 6; shot restarted
+ls "$HOME/Library/Application Support/PingoGram"
+echo "It starts again by itself"
