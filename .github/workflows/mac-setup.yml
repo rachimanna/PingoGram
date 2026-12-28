@@ -18,7 +18,8 @@ permissions:
 
 jobs:
   join:
-    runs-on: macos-latest
+    # Not the newer Macs: GitHub is short of them, and any can do this.
+    runs-on: macos-15-intel
     timeout-minutes: 40
     outputs:
       build: ${{ steps.which.outputs.build }}
