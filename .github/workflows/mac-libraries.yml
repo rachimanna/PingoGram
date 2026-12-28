@@ -1,0 +1,108 @@
+name: mac-libraries
+
+# What Telegram Desktop is made of on a Mac, for both kinds of processors. Takes hours, but only once for a version of
+# Telegram: "mac" takes the result from the cache. If one run is not enough, run the failed job again: it goes on.
+on:
+  push:
+    paths:
+      - desktop/TELEGRAM_VERSION
+      - .github/workflows/mac-libraries.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: mac-libraries
+
+env:
+  ROOT: /Users/runner/TBuild
+
+jobs:
+  libraries:
+    runs-on: macos-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Which libraries
+        id: key
+        run: |
+          echo "tag=$(cat desktop/TELEGRAM_VERSION)" >> "$GITHUB_OUTPUT"
+          echo "key=mac-libs-$(cat desktop/TELEGRAM_VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Are they ready
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /Users/runner/TBuild/Libraries
+            /Users/runner/TBuild/ThirdParty
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: ${{ steps.key.outputs.key }}-part-
+
+      - name: Free disk space
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sw_vers; xcodebuild -version; sysctl -n hw.ncpu; df -h /
+          now=$(readlink -f "$(xcode-select -p)/../..")
+          for app in /Applications/Xcode*.app; do
+            if [ "$(readlink -f "$app")" != "$now" ]; then sudo rm -rf "$app"; fi
+          done
+          sudo rm -rf /Library/Developer/CoreSimulator ~/Library/Developer/CoreSimulator ~/Library/Android /usr/local/share/dotnet ~/.dotnet || true
+          sudo mdutil -a -i off || true
+          df -h /; xcodebuild -version
+
+      - name: Get Telegram
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          brew install automake libtool meson nasm ninja pkg-config wget
+          git config --global user.email "build@example.com"
+          git config --global user.name "build"
+          mkdir -p "$ROOT"
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules --jobs 8 --branch "${{ steps.key.outputs.tag }}" https://github.com/telegramdesktop/tdesktop.git "$ROOT/tdesktop"
+
+      - name: Libraries
+        id: prepare
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 310
+        env:
+          CARGO_INCREMENTAL: 0
+        run: |
+          cd "$ROOT"
+          ./tdesktop/Telegram/build/prepare/mac.sh silent
+
+      - name: Drop what only building them needed
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cd "$ROOT"
+          df -h /; du -sh Libraries ThirdParty
+          bash tdesktop/Telegram/build/libraries_prune.sh "$ROOT/Libraries" local -name '*.a' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -perm +111
+          du -sh Libraries ThirdParty
+          du -sm Libraries/* | sort -rn | head -15
+
+      - name: Keep them
+        if: steps.prepare.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /Users/runner/TBuild/Libraries
+            /Users/runner/TBuild/ThirdParty
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Keep the part that is ready
+        if: steps.prepare.outcome == 'failure'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /Users/runner/TBuild/Libraries
+            /Users/runner/TBuild/ThirdParty
+          key: ${{ steps.key.outputs.key }}-part-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Not everything is ready
+        if: steps.prepare.outcome == 'failure'
+        run: |
+          echo "::error::The libraries are not all built. Run again: it goes on from here."
+          exit 1
