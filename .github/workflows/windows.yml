@@ -219,6 +219,13 @@ jobs:
           modules="$(dirname "$exe")/modules"
           if [ -d "$modules" ]; then cp -r "$modules" PingoGram/; fi
 
+      # Before it is tried: the program is not lost if that fails.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PingoGram-Windows
+          path: PingoGram
+          retention-days: 14
+
       - name: Does it start
         shell: pwsh
         run: |
@@ -227,12 +234,6 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\pingo\log.txt" -ErrorAction SilentlyContinue | Select-Object -Last 40
           if ($p.HasExited) { Write-Host "::error::It closed by itself, code $($p.ExitCode)"; exit 1 }
           Stop-Process $p
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PingoGram-Windows
-          path: PingoGram
-          retention-days: 14
 
   publish:
     needs: app

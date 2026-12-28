@@ -27,7 +27,8 @@ EDITS = [
     ("Telegram/CMakeLists.txt", "    qrc/emoji_1.qrc\n", "    qrc/pingo.qrc\n    qrc/emoji_1.qrc\n", 1),
     ("Telegram/CMakeLists.txt", "target_include_directories(Telegram PRIVATE ${src_loc})\n", """target_include_directories(Telegram PRIVATE ${src_loc} ${PINGO_CORE}/include)
 if (WIN32)
-    target_link_libraries(Telegram PRIVATE ${PINGO_CORE}/pingo_core.dll.lib)
+    # Qt asks the system for names of servers through the second one.
+    target_link_libraries(Telegram PRIVATE ${PINGO_CORE}/pingo_core.dll.lib dnsapi)
     target_link_options(Telegram PRIVATE /DELAYLOAD:pingo_core.dll)
 endif()
 set(PINGO_BUILD 0 CACHE STRING "Number of this build of PingoGram. Without it the program looks for no updates.")
