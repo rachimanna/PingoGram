@@ -95,6 +95,17 @@ for _ in $(seq 30); do sleep 1; kill -0 $pid 2>/dev/null || break; done
 if kill -0 $pid 2>/dev/null; then echo "::error::PingoGram does not close to start again"; exit 1; fi
 for _ in $(seq 20); do sleep 1; pgrep -x PingoGram >/dev/null && break; done
 pgrep -x PingoGram || { echo "::error::PingoGram closed and did not open again"; exit 1; }
-sleep 6; shot restarted
+from=$SECONDS; windows=0
+for _ in $(seq 60); do
+	windows=$(ask 'count windows' 2>/dev/null || echo 0)
+	if [ "$windows" != 0 ]; then break; fi
+	sleep 1
+done
+echo "Its window came after $((SECONDS - from)) seconds"
+sleep 4; shot restarted
+if [ "$windows" = 0 ]; then
+	tail -n 20 "$HOME/Library/Application Support/PingoGram/log.txt" || true
+	echo "::error::PingoGram opened again without a window"; exit 1
+fi
 ls "$HOME/Library/Application Support/PingoGram"
 echo "It starts again by itself"
