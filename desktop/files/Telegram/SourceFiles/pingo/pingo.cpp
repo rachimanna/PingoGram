@@ -143,7 +143,7 @@ void FilterChanged() {
 
 void Start() {
 #ifdef Q_OS_MAC
-	// For the check of a build. The program that opens again does not get this from the one that closed.
+	// For the check of a build. The program that opens again gets this too, so the check takes it away from that one.
 	if (qEnvironmentVariableIsSet("PINGO_TRY_RESTART")) {
 		base::call_delayed(kSayAfter, [] {
 			cSetRestarting(true);
