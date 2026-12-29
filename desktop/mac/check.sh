@@ -89,7 +89,21 @@ echo "The switch works"
 
 # After some settings the program closes and opens again. This time it takes the folder of its own.
 unset PINGO_TRY_SETTINGS
-PINGO_TRY_RESTART=1 "$app/Contents/MacOS/PingoGram" -workdir "$data" >/dev/null 2>&1 &
+# The new program gets all the variables of the old one, and would close and open again without end. So this library,
+# loaded into both, takes the variable away from every program but the first.
+cat >"$RUNNER_TEMP/once.c" <<'END'
+#include <fcntl.h>
+#include <stdlib.h>
+__attribute__((constructor)) static void once(void) {
+	const char *mark = getenv("PINGO_ONCE");
+	if (mark && open(mark, O_CREAT | O_EXCL | O_WRONLY, 0600) < 0) {
+		unsetenv("PINGO_TRY_RESTART");
+	}
+}
+END
+clang -dynamiclib -o "$RUNNER_TEMP/once.dylib" "$RUNNER_TEMP/once.c"
+PINGO_ONCE="$RUNNER_TEMP/once" DYLD_INSERT_LIBRARIES="$RUNNER_TEMP/once.dylib" PINGO_TRY_RESTART=1 \
+	"$app/Contents/MacOS/PingoGram" -workdir "$data" >/dev/null 2>&1 &
 pid=$!
 for _ in $(seq 30); do sleep 1; kill -0 $pid 2>/dev/null || break; done
 if kill -0 $pid 2>/dev/null; then echo "::error::PingoGram does not close to start again"; exit 1; fi
@@ -107,7 +121,11 @@ for i in $(seq 60); do
 	if [ $((i % 20)) = 0 ]; then shot "waiting-$i"; fi
 	sleep 1
 done
-sleep 4; shot restarted
+first=$(pgrep -x PingoGram | tr '\n' ' ')
+sleep 12; shot restarted
+last=$(pgrep -x PingoGram | tr '\n' ' ')
+echo "Programs: $first, and 12 seconds later: $last"
+if [ "$first" != "$last" ]; then echo "::error::PingoGram does not stay open"; exit 1; fi
 echo "What it wrote:"; cat "$HOME/Library/Application Support/PingoGram/log.txt" || true
 if [ "$windows" = 0 ]; then echo "::error::PingoGram opened again without a window"; exit 1; fi
 ls "$HOME/Library/Application Support/PingoGram"
