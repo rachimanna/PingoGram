@@ -1,12 +1,10 @@
 import UIKit
 
-/// Real snow crystals. The system moves them by itself, so falling snow costs the app nothing per frame.
+/// Falling snow for chats and our pages: large soft flakes close by, crystals, and fine snow far away that falls slower.
+/// Tinted in light chats, where white would not show. The system moves it by itself, so it costs the app nothing per frame.
 final class PingoSnowView: UIView {
     enum Place {
-        /// Our own pages: big crystals over a winter photo.
-        case page
-        /// Chats: only small ones, and tinted in the light theme, where white would not show.
-        case chat
+        case page, chat
     }
 
     private struct Flake {
@@ -19,6 +17,9 @@ final class PingoSnowView: UIView {
     private var isDark: Bool?
     private var laidOut = CGSize.zero
     private var isFalling = false
+    private var heat = PingoHeat.cool
+    /// How many fall on a warm and on a hot phone.
+    private static let fewer = 32, few = 18
     private let place: Place
 
     init(_ place: Place) {
@@ -26,25 +27,40 @@ final class PingoSnowView: UIView {
         super.init(frame: .zero)
         self.isUserInteractionEnabled = false
         self.clipsToBounds = true
-        let chat = place == .chat
-        for i in 0 ..< (chat ? 44 : 24) {
-            let big = !chat && i < 7, middle = i < (chat ? 26 : 14)
-            let size: CGFloat = big ? .random(in: 17 ... 27) : middle ? .random(in: chat ? 8 ... 12.5 : 9 ... 13) : .random(in: 2.5 ... 4.5)
+        // Mixed, so that whichever part of them falls has all three kinds.
+        for i in 0 ..< 56 {
+            let isNear = i % 7 == 0, isCrystal = !isNear && i % 3 == 0
+            let size: CGFloat = isNear ? .random(in: 9 ... 15) : isCrystal ? .random(in: 7 ... 12) : .random(in: 3 ... 6)
             let layer = CALayer()
             layer.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-            layer.opacity = big ? 0.95 : middle ? 0.8 : 0.6
+            layer.opacity = isNear ? 0.55 : isCrystal ? 0.85 : 0.8
             self.layer.addSublayer(layer)
             self.flakes.append(Flake(
-                layer: layer, crystal: middle ? i % 6 : nil,
-                x: (CGFloat(i) * 0.618).truncatingRemainder(dividingBy: 1), sway: big ? .random(in: 14 ... 26) : .random(in: 7 ... 15),
+                layer: layer, crystal: isCrystal ? i / 3 % 6 : nil,
+                x: (CGFloat(i) * 0.618).truncatingRemainder(dividingBy: 1), sway: .random(in: 7 ... 18),
                 turns: Bool.random() ? 1 : 2, shift: .random(in: 0 ... 6.28), angle: .random(in: 0 ... 6.28),
                 spin: (Bool.random() ? 1 : -1) * .random(in: 1.6 ... 4.2),
-                duration: big ? .random(in: 17 ... 23) : middle ? .random(in: chat ? 19 ... 27 : 25 ... 32) : .random(in: chat ? 28 ... 40 : 36 ... 48), phase: .random(in: 0 ... 1)
+                duration: isNear ? .random(in: 8 ... 11) : isCrystal ? .random(in: 11 ... 16) : .random(in: 15 ... 23), phase: .random(in: 0 ... 1)
             ))
+        }
+        for name in [UIApplication.didBecomeActiveNotification, PingoHeat.changed] {
+            NotificationCenter.default.addObserver(self, selector: #selector(self.somethingChanged), name: name, object: nil)
         }
     }
 
     required init?(coder: NSCoder) { return nil }
+
+    /// Starts again if the system stopped it.
+    @objc private func somethingChanged() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+            if self.heat != PingoHeat.current || (self.isFalling && self.flakes.first?.layer.animation(forKey: "fall") == nil) {
+                self.restart()
+            }
+        }
+    }
 
     private static func powder(_ white: UIColor) -> CGImage? {
         let size = CGSize(width: 6, height: 6)
@@ -116,17 +132,20 @@ final class PingoSnowView: UIView {
         guard size.width > 0 else {
             return
         }
-        let moves = self.isFalling && !UIAccessibility.isReduceMotionEnabled
-        for flake in self.flakes {
+        self.heat = PingoHeat.current
+        let count = self.heat == .cool ? self.flakes.count : self.heat == .warm ? PingoSnowView.fewer : PingoSnowView.few
+        for (i, flake) in self.flakes.enumerated() {
+            let isLeftOut = i >= count
             func place(_ u: CGFloat) -> CGPoint {
-                return CGPoint(x: flake.x * (size.width + 20) - 10 + sin(u * 2 * .pi * flake.turns + flake.shift) * flake.sway, y: -30 + u * (size.height + 60))
+                return CGPoint(x: flake.x * (size.width + 20) - 10 + sin(u * 2 * .pi * flake.turns + flake.shift) * flake.sway, y: -20 + u * (size.height + 40))
             }
             flake.layer.removeAllAnimations()
             withoutAnimation {
+                flake.layer.isHidden = isLeftOut
                 flake.layer.position = place(flake.phase)
                 flake.layer.transform = CATransform3DMakeRotation(flake.angle, 0, 0, 1)
             }
-            guard moves else {
+            guard self.isFalling, !isLeftOut else {
                 continue
             }
             let path = CAKeyframeAnimation(keyPath: "position")

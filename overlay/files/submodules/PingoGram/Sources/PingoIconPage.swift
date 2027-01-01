@@ -24,22 +24,19 @@ struct PingoIcon {
 
 /// Choosing the app's icon.
 public final class PingoIconPage: PingoPage {
-    private let card = PingoGlassView(radius: 26)
+    private let card = PingoPanelView()
     private let tiles = PingoIcon.all.map { PingoIconTile(icon: $0) }
-    private let note = UILabel()
+    private let note = PingoPlateLabel(heading: false)
     /// Chosen, while the system is still changing it.
     private var wanted: PingoIcon?
 
     public init(isDark: Bool) {
         super.init(title: "Иконка", isDark: isDark)
-        self.addGlass(self.card)
+        self.addPanel(self.card)
         for tile in self.tiles {
             tile.addTarget(self, action: #selector(self.tilePressed(_:)), for: .touchUpInside)
-            self.card.content.addSubview(tile)
+            self.card.addSubview(tile)
         }
-        self.note.font = .systemFont(ofSize: 13)
-        self.note.textAlignment = .center
-        self.note.numberOfLines = 0
         self.scroll.addSubview(self.note)
         self.reload(animated: false)
     }
@@ -51,20 +48,19 @@ public final class PingoIconPage: PingoPage {
         for tile in self.tiles {
             tile.update(isCurrent: tile.icon.name == current, style: self.style)
         }
-        self.note.textColor = self.style.secondary
+        self.note.apply(style: self.style)
+        self.note.isHidden = self.note.text == nil
         self.relayout()
     }
 
-    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat, screen: CGSize) -> CGFloat {
+    override func layoutContent(x: CGFloat, y: CGFloat, width: CGFloat) -> CGFloat {
         let side = min(floor((width - 4 * 18) / 3), 110), gap = floor((width - side * 3) / 4), rowHeight = side + 44
         for (i, tile) in self.tiles.enumerated() {
             tile.frame = CGRect(x: gap + CGFloat(i % 3) * (side + gap), y: 20 + CGFloat(i / 3) * rowHeight, width: side, height: side + 30)
         }
         let height = 20 + CGFloat((self.tiles.count + 2) / 3) * rowHeight
         self.card.frame = CGRect(x: x, y: y + 20, width: width, height: height)
-        let noteHeight = ceil(self.note.sizeThatFits(CGSize(width: width - 36, height: .greatestFiniteMagnitude)).height)
-        self.note.frame = CGRect(x: x + 18, y: y + 20 + height + 12, width: width - 36, height: noteHeight)
-        return self.note.frame.maxY
+        return self.note.place(x: x, y: y + 20 + height + 12, width: width)
     }
 
     @objc private func tilePressed(_ tile: PingoIconTile) {
@@ -135,7 +131,7 @@ final class PingoIconTile: UIControl {
 
     func update(isCurrent: Bool, style: PingoStyle) {
         self.ring.isHidden = !isCurrent
-        self.ring.layer.borderColor = style.switchOn.cgColor
+        self.ring.layer.borderColor = style.accent.cgColor
         self.title.textColor = style.text
         self.title.font = .systemFont(ofSize: 14, weight: isCurrent ? .semibold : .regular)
         self.accessibilityTraits = isCurrent ? [.button, .selected] : .button

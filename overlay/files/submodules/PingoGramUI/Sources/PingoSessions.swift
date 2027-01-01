@@ -322,9 +322,9 @@ final class PingoSessions: NSObject, UIDocumentPickerDelegate {
 
     private func read(_ urls: [URL], passcode: String) {
         self.say("Читаю файл…", isBusy: true)
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try PingoSessionFiles.read(urls, passcode: passcode) }
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self else {
                     return
                 }
@@ -450,40 +450,55 @@ final class PingoSessions: NSObject, UIDocumentPickerDelegate {
     }
 }
 
-/// The space photos and videos of deleted messages take in all accounts, and the button that frees it.
+/// The space photos and videos of deleted messages take in this account, and the button that frees it.
 enum PingoDeletedMedia {
-    private static func accounts(_ context: AccountContext) -> Signal<[Account], NoError> {
+    private static func others(_ context: AccountContext) -> Signal<[Account], NoError> {
         return context.sharedContext.activeAccountContexts
         |> take(1)
         |> map { _, accounts, _ in
-            return accounts.map { $0.1.account }
+            return accounts.map { $0.1.account }.filter { $0.id != context.account.id }
         }
-        |> deliverOn(Queue.concurrentDefaultQueue())
+        |> deliverOnMainQueue
     }
 
     static func show(on page: PingoSettingsPage, context: AccountContext) {
-        let _ = (self.accounts(context)
-        |> map { $0.reduce(Int64(0)) { $0 + PingoKeptMedia.size($1) } }
-        |> deliverOnMainQueue).startStandalone(next: { [weak page] size in
-            page?.deletedMedia = size == 0 ? "Пусто" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
-        })
+        let account = context.account
+        DispatchQueue.global(qos: .userInitiated).async { [weak page] in
+            let size = PingoKeptMedia.size(account)
+            DispatchQueue.main.async {
+                page?.deletedMedia = size == 0 ? "Пусто" : ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+            }
+        }
     }
 
     static func askToClear(from page: PingoSettingsPage, context: AccountContext) {
-        guard page.deletedMedia != "Пусто" else {
-            return
-        }
-        let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
-        alert.addAction(UIAlertAction(title: "Удалить", style: .destructive) { [weak page] _ in
-            let _ = (self.accounts(context)
-            |> map { $0.forEach { PingoKeptMedia.clear($0) } }
-            |> deliverOnMainQueue).startStandalone(next: { _ in
-                if let page {
-                    self.show(on: page, context: context)
+        let _ = self.others(context).startStandalone(next: { [weak page] others in
+            guard let page, page.deletedMedia != "Пусто" || !others.isEmpty else {
+                return
+            }
+            let alert = UIAlertController(title: "Удалить фото и видео удалённых сообщений?", message: "Одноразовые фото, видео и голосовые, которые вы сохранили, удалятся тоже. Вернуть их будет нельзя. Сами сообщения и их текст останутся.", preferredStyle: .alert)
+            let clear = { [weak page] (accounts: [Account]) in
+                DispatchQueue.global(qos: .userInitiated).async { [weak page] in
+                    // Every account gets its turn, even after one that did not work out.
+                    let isCleared = accounts.map { PingoKeptMedia.clear($0) }.allSatisfy { $0 }
+                    DispatchQueue.main.async {
+                        if let page {
+                            self.show(on: page, context: context)
+                        }
+                        if !isCleared {
+                            let alert = UIAlertController(title: "Удалилось не всё", message: "iPhone не дал удалить часть файлов. Откройте PingoGram заново и попробуйте ещё раз.", preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: "Понятно", style: .cancel))
+                            context.sharedContext.mainWindow?.presentNative(alert)
+                        }
+                    }
                 }
-            })
+            }
+            alert.addAction(UIAlertAction(title: others.isEmpty ? "Удалить" : "Удалить в этом аккаунте", style: .destructive) { _ in clear([context.account]) })
+            if !others.isEmpty {
+                alert.addAction(UIAlertAction(title: "Удалить во всех аккаунтах", style: .destructive) { _ in clear([context.account] + others) })
+            }
+            alert.addAction(UIAlertAction(title: "Отмена", style: .cancel))
+            context.sharedContext.mainWindow?.presentNative(alert)
         })
-        context.sharedContext.mainWindow?.presentNative(alert)
     }
 }

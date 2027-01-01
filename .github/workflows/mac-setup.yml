@@ -1,0 +1,128 @@
+name: mac-setup
+
+# PingoGram.dmg of the two programs that are already built. Called by "mac"; a push of these files alone takes the
+# newest programs, and publishes only if the message asks.
+on:
+  workflow_call:
+    inputs:
+      run: { type: string, required: true }
+      build: { type: number, required: true }
+      publish: { type: boolean, required: true }
+  push:
+    branches: ['claude/hopeful-goldberg-0nci7q']
+    paths: ['desktop/mac/**', '.github/workflows/mac-setup.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  join:
+    # Not the newer Macs: GitHub is short of them, and any can do this.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    outputs:
+      build: ${{ steps.which.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Which programs
+        id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          if [ -z "$RUN" ]; then
+            RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=PingoGram-Mac-x86_64&per_page=1" --jq '.artifacts[0].workflow_run.id')
+            BUILD=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .run_number)
+          fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+          echo "Programs of build $BUILD, run $RUN"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: PingoGram-Mac-*
+          merge-multiple: true
+          run-id: ${{ steps.which.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: One program of two
+        run: |
+          for arch in arm64 x86_64; do mkdir $arch; tar -xzf app-$arch.tar.gz -C $arch; done
+          git clone -q --depth 1 --branch "$(cat desktop/TELEGRAM_VERSION)" https://github.com/telegramdesktop/tdesktop.git "$RUNNER_TEMP/tdesktop"
+          python3 desktop/mac/join.py arm64/PingoGram.app x86_64/PingoGram.app out/PingoGram.app "$RUNNER_TEMP/tdesktop"
+
+      - name: Make PingoGram.dmg
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install -q dmgbuild
+          mkdir setup
+          "$RUNNER_TEMP/tools/bin/dmgbuild" -s desktop/mac/dmg.py -D app="$PWD/out/PingoGram.app" -D art="$PWD/desktop/mac" PingoGram setup/PingoGram.dmg
+          # The program updates itself from the archive; people take the .dmg.
+          ditto -c -k --keepParent out/PingoGram.app setup/PingoGram-Mac.zip
+          ls -la setup
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PingoGram-Mac-Setup
+          path: setup
+          compression-level: 0
+          retention-days: 14
+
+  check:
+    needs: join
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: macos-latest, name: arm64 }
+          - { on: macos-15-intel, name: intel }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Mac-Setup
+          path: setup
+      - run: brew install cliclick
+      - name: Install it, open it, press a switch
+        timeout-minutes: 12
+        run: bash desktop/mac/check.sh "$PWD/setup/PingoGram.dmg" "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Mac-shots-${{ matrix.name }}
+          path: shots
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: [join, check]
+    if: inputs.publish || (!inputs.run && contains(github.event.head_commit.message, '[publish-mac-setup]'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PingoGram-Mac-Setup
+          path: .
+      - name: Publish apart from the iPhone release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ needs.join.outputs.build }}
+        run: |
+          set -euo pipefail
+          sha256sum PingoGram.dmg PingoGram-Mac.zip > SHA256SUMS
+          gh release create "mac-$BUILD" PingoGram.dmg PingoGram-Mac.zip SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "PingoGram Mac $BUILD" \
+            --notes "Для Mac с Apple Silicon и Intel. Скачайте и откройте PingoGram.dmg, перетащите PingoGram в «Программы»."

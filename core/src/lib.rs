@@ -1,17 +1,18 @@
 //! PingoGram feature logic. Swift draws, Rust decides.
 #![deny(unsafe_op_in_unsafe_fn)]
+pub mod age;
 pub mod deleted;
 pub mod ffi;
 pub mod filter;
 pub mod lock;
 pub mod mark;
 pub mod oneshot;
-pub mod pet;
 pub mod protected;
 pub mod replies;
 pub mod stories;
 pub mod store;
 pub mod tabs;
+pub mod voice;
 
 use deleted::DeletedLog;
 use filter::WordFilter;
@@ -35,7 +36,24 @@ pub struct State {
     pub keep_stories: bool,
     /// Ignore the "restrict saving content" flag in chats and channels.
     pub ignore_protected: bool,
-    pub icon: u32,
+    /// Pingo on the message field was turned off. The other way round from the rest: files written before him show him.
+    pub chat_pet_off: bool,
+    /// Pingo gathers snow in chats and throws it.
+    pub pet_snow: bool,
+    /// Which badge waits behind the camera cutout. The app knows what the numbers mean.
+    pub badge: u32,
+    /// The level the user's own profile shows on this phone; 0 is the real one.
+    pub level: u16,
+    /// The user's own profile shows a verification mark on this phone.
+    pub verified: bool,
+    /// Ghost mode: what the server is not told. Bits: 1 online, 2 read, 4 typing, 8 stories, 16 screenshots.
+    pub ghost: u8,
+    /// Whose mark. The app knows what the numbers mean; three bits are kept.
+    pub seal: u8,
+    pub voice_on: bool,
+    /// Which of the voices, even while they are off.
+    pub voice: u8,
+    pub voice_pitch: i8,
     pub filter: WordFilter,
     pub replies: QuickReplies,
     pub deleted: DeletedLog,

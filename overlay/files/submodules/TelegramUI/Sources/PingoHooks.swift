@@ -14,24 +14,56 @@ func pingoConnect() {
     PingoAssets.url = { name, type in
         return getAppBundle().path(forResource: name, ofType: type).map { URL(fileURLWithPath: $0) }
     }
-    PingoDeletedMessages.current = PingoDeletedMessages(shouldKeep: { isSecretChat, isDisappearing, isMine, isAutoDelete in
+    PingoDeletedMessages.current = PingoDeletedMessages(shouldKeep: { isSecretChat, isDisappearing, isAutoDelete in
         guard let core = PingoCore.shared else {
             return false
         }
         var facts: PingoCore.DeletionFacts = []
         if isSecretChat { facts.insert(.secretChat) }
         if isDisappearing { facts.insert(.disappearing) }
-        if isMine { facts.insert(.deletedByMe) }
         if isAutoDelete { facts.insert(.autoDelete) }
         return core.shouldKeepDeleted(facts)
-    }, mark: { peer, namespace, id, time in
-        guard let old = PingoCore.shared?.markDeleted(peer: peer, space: namespace, id: id, at: time) else {
+    }, mark: { account, peer, namespace, id, time in
+        guard let old = PingoCore.shared?.markDeleted(account: account, peer: peer, space: namespace, id: id, at: time) else {
             return nil
         }
         return (peer: old.peer, namespace: old.space, id: old.id)
-    }, isMarked: { peer, namespace, id in
-        return PingoCore.shared?.deletionTime(peer: peer, space: namespace, id: id) != nil
+    }, isMarked: { account, peer, namespace, id in
+        return PingoCore.shared?.deletionTime(account: account, peer: peer, space: namespace, id: id) != nil
+    }, marked: { account, peer in
+        return PingoCore.shared?.deleted(account: account, peer: peer).map { (namespace: $0.space, id: $0.id) } ?? []
+    }, forget: { account, peer, namespace, id in
+        PingoCore.shared?.forgetDeleted(account: account, peer: peer, space: namespace, id: id)
     })
+    PingoGhost.install { trace in
+        guard let core = PingoCore.shared else {
+            return false
+        }
+        switch trace {
+        case .online: return core.isOn(.ghostOnline)
+        case .read: return core.isOn(.ghostRead)
+        case .typing: return core.isOn(.ghostTyping)
+        case .stories: return core.isOn(.ghostStories)
+        case .screenshots: return core.isOn(.ghostScreenshots)
+        }
+    }
+    PingoRestrictions.install(PingoRestrictions(keepsOneshot: { isSecretChat, isViewOnce, hasTimer, isMine in
+        var facts: PingoCore.OneshotFacts = []
+        if isSecretChat { facts.insert(.secretChat) }
+        if isViewOnce { facts.insert(.oneTime) }
+        if hasTimer { facts.insert(.selfDestructTimer) }
+        if isMine { facts.insert(.sentByMe) }
+        return PingoCore.shared?.shouldKeepOneshot(facts) == true
+    }, allowsStory: { isForwardingDisabled, isCloseFriends in
+        var facts: PingoCore.StoryFacts = []
+        if isForwardingDisabled { facts.insert([.forbidsCopy, .forbidsForward]) }
+        if isCloseFriends { facts.insert(.closeFriends) }
+        return PingoCore.shared?.allowStoryCapture(facts) == true
+    }, allowsProtected: { isSecretChat in
+        var facts: PingoCore.ProtectedFacts = [.noForwards]
+        if isSecretChat { facts.insert(.secretChat) }
+        return PingoCore.shared?.allowProtected(facts) == true
+    }))
 }
 
 /// Puts the badge behind the camera cutout; it follows the chosen theme.

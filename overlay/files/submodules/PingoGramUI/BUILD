@@ -14,6 +14,7 @@ swift_library(
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
         "//submodules/AppBundle",
+        "//submodules/Svg",
     ],
     visibility = ["//visibility:public"],
 )

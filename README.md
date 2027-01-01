@@ -16,9 +16,21 @@
 
 Готовые файлы появятся в Releases: `PingoGram.ipa` для ESign, Scarlet, AltStore и SideStore, `PingoGram.tipa` для TrollStore.
 
+## Сайт
+
+https://pingogram.github.io. Страница, файл сборки и списки для установщиков лежат в репозитории `pingogram/pingogram.github.io`. Раз в час он сам забирает отсюда новую сборку.
+
+## Дата создания аккаунта
+
+Telegram не сообщает её обо всех, поэтому PingoGram считает её по номеру аккаунта. У половины проверенных аккаунтов ошибка около месяца, у девяти из десяти до четырёх. Если дату прислал сам Telegram, показывается она.
+
 ## Значок в профиле
 
 PingoGram добавляет в конец «О себе» три невидимых символа. По ним другие пользователи PingoGram видят значок пингвина рядом с именем. Текст «О себе» не меняется. Если для символов нет места или «О себе» скрыто настройками приватности, значка не будет. После удаления PingoGram символы остаются, пока «О себе» не сохранят заново в другом приложении без них.
+
+## Смена голоса
+
+Шестнадцать голосов для звонков, голосовых чатов, голосовых сообщений и кружков. Всё считается на телефоне, в сеть ничего не уходит. Живым голосам нужна iOS 16 и достаточно быстрый процессор; на старых телефонах вместо них меняется только высота. Собеседник слышит вас в звонке на 0,15–0,3 секунды позже.
 
 ## Чего нет в такой установке
 
@@ -35,4 +47,8 @@ PingoGram добавляет в конец «О себе» три невидим
   - море: Kamil Manka, [фото](https://commons.wikimedia.org/wiki/File:Ocean_waves_at_Karwia_beach_(Unsplash).jpg)
   - озеро: Braxton Stuntz, [фото](https://commons.wikimedia.org/wiki/File:Ripples_on_a_mountain_lake_(Unsplash).jpg)
   - зимний фон настроек: Michael Hacker, [фото](https://commons.wikimedia.org/wiki/File:Postalm_-_Austria_(Unsplash).jpg)
+- Живые голоса: модель [OpenVoice V2](https://github.com/myshell-ai/OpenVoice), MyShell, лицензия MIT. Уменьшена и переведена в формат Apple
+- Образцы живых голосов: дикторы из набора [LibriTTS-R](https://www.openslr.org/141/), CC BY 4.0. Аниме: тембр голоса из [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), Apache 2.0
+- Примеры голосов в списке: прочитаны голосом denis из [Piper](https://github.com/rhasspy/piper), CC0, и изменены этим же движком
+- Примерная дата создания аккаунта: данные [telegram-id-age](https://github.com/jobians/telegram-id-age), лицензия MIT
 - Снежинки: микрофотографии Уилсона Бентли, общественное достояние

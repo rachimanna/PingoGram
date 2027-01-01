@@ -41,6 +41,28 @@ public enum PingoVault {
         return status == errSecSuccess
     }
 
+    // MARK: Settings
+
+    private static var settingsQuery: [String: Any] {
+        return [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "app.pingogram.settings", kSecAttrAccount as String: "settings"]
+    }
+
+    /// The PingoGram settings as they were when the app was last open.
+    static func settings() -> Data? {
+        var found: CFTypeRef?
+        let query = self.settingsQuery.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 }
+        return SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess ? found as? Data : nil
+    }
+
+    static func save(settings: Data) -> Bool {
+        let value: [String: Any] = [kSecValueData as String: settings, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        let status = SecItemUpdate(self.settingsQuery as CFDictionary, value as CFDictionary)
+        if status == errSecItemNotFound {
+            return SecItemAdd(self.settingsQuery.merging(value) { $1 } as CFDictionary, nil) == errSecSuccess
+        }
+        return status == errSecSuccess
+    }
+
     public static func remove(_ user: Int64) {
         SecItemDelete(self.query(user) as CFDictionary)
     }

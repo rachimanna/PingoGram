@@ -1,0 +1,44 @@
+name: Check the voices
+
+on:
+  push:
+    paths: ["voice/**", "core/src/voice/**", "overlay/files/submodules/PingoGram/**", ".github/workflows/voice.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      SOURCES: overlay/files/submodules/PingoGram/Sources
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: The pages compile for iPhone
+        run: |
+          mkdir -p "$RUNNER_TEMP/m/sqlcipher" "$RUNNER_TEMP/m/core"
+          cp core/include/pingo_core.h "$RUNNER_TEMP/m/core/"
+          printf 'module PingoCoreC { header "pingo_core.h" export * }\n' > "$RUNNER_TEMP/m/core/module.modulemap"
+          printf '#include <sqlite3.h>\nint sqlite3_key(sqlite3 *db, const void *key, int size);\nint sqlite3_key_v2(sqlite3 *db, const char *name, const void *key, int size);\n' > "$RUNNER_TEMP/m/sqlcipher/s.h"
+          printf 'module sqlcipher { header "s.h" export * }\n' > "$RUNNER_TEMP/m/sqlcipher/module.modulemap"
+          xcrun -sdk iphoneos swiftc -typecheck -warnings-as-errors -module-name PingoGram -target arm64-apple-ios15.0 \
+            -I "$RUNNER_TEMP/m/core" -I "$RUNNER_TEMP/m/sqlcipher" "$SOURCES"/*.swift
+
+      - name: Every kind of voice works
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          for name in PingoVoice PingoVoiceId; do xcrun coremlcompiler compile "voice/$name.mlpackage" "$RUNNER_TEMP/out"; done
+          cp voice/mac/check.bin "$RUNNER_TEMP/out/"
+          cargo rustc --manifest-path core/Cargo.toml --release --lib --crate-type staticlib
+          swiftc -O -module-name PingoGram -o "$RUNNER_TEMP/voices" -I "$RUNNER_TEMP/m/core" \
+            "$SOURCES"/{PingoCore,PingoVoice,PingoVoiceNet,PingoVoiceVideo,PingoUpdate}.swift voice/mac/main.swift core/target/release/libpingo_core.a
+          "$RUNNER_TEMP/voices" "$RUNNER_TEMP/out"

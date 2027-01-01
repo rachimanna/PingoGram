@@ -1,0 +1,16 @@
+# The page and Pingo alone, without Telegram: to look at them in a minute instead of hours.
+#   cmake -S desktop/try -B <build> && cmake --build <build> && <build>/pingo_try <folder for pictures>
+cmake_minimum_required(VERSION 3.22)
+project(PingoTry CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_AUTORCC ON)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Test)
+set(here ${CMAKE_CURRENT_SOURCE_DIR}/..)
+set(art ${CMAKE_BINARY_DIR}/Resources)
+execute_process(COMMAND python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import apply; apply.pictures(sys.argv[2])" ${here} ${art}/pingo COMMAND_ERROR_IS_FATAL ANY)
+configure_file(${here}/files/Telegram/Resources/qrc/pingo.qrc ${art}/qrc/pingo.qrc COPYONLY)
+set(src ${here}/files/Telegram/SourceFiles)
+add_executable(pingo_try main.cpp ${src}/pingo/pingo_card.cpp ${src}/pingo/pingo_news.cpp ${src}/pingo/pingo_page.cpp ${src}/pingo/pingo_pet.cpp ${src}/pingo/pingo_skin.cpp ${src}/pingo/pingo_snow.cpp ${src}/pingo/pingo_welcome.cpp ${art}/qrc/pingo.qrc)
+target_include_directories(pingo_try PRIVATE ${src})
+target_compile_options(pingo_try PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+target_link_libraries(pingo_try PRIVATE Qt6::Widgets Qt6::Test)

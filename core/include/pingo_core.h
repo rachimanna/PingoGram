@@ -8,17 +8,25 @@
 extern "C" {
 #endif
 typedef struct Pingo Pingo;
-typedef struct Pet PingoPet;
 typedef struct { int64_t peer; int32_t space; int32_t id; } PingoKey;
-typedef struct { float x, y, degrees, shadow_y, shadow_alpha; uint32_t frame, mirrored; } PingoPetView;
 
 Pingo *pingo_open(const char *path, int32_t *status);
 void pingo_close(Pingo *h);
 bool pingo_save(const Pingo *h);
+size_t pingo_settings_export(const Pingo *h, uint8_t *out, size_t cap);
+bool pingo_settings_import(const Pingo *h, const uint8_t *bytes, size_t len);
 bool pingo_switch_get(const Pingo *h, uint32_t which);
 void pingo_switch_set(const Pingo *h, uint32_t which, bool on);
-uint32_t pingo_icon_get(const Pingo *h);
-void pingo_icon_set(const Pingo *h, uint32_t icon);
+uint32_t pingo_badge_get(const Pingo *h);
+void pingo_badge_set(const Pingo *h, uint32_t badge);
+uint32_t pingo_level_get(const Pingo *h);
+void pingo_level_set(const Pingo *h, uint32_t level);
+uint32_t pingo_seal_get(const Pingo *h);
+void pingo_seal_set(const Pingo *h, uint32_t seal);
+uint32_t pingo_voice_get(const Pingo *h);
+void pingo_voice_set(const Pingo *h, uint32_t voice);
+int32_t pingo_voice_pitch_get(const Pingo *h);
+void pingo_voice_pitch_set(const Pingo *h, int32_t pitch);
 bool pingo_filter_add(const Pingo *h, const uint8_t *text, size_t len);
 bool pingo_filter_remove(const Pingo *h, size_t index);
 size_t pingo_filter_count(const Pingo *h);
@@ -30,11 +38,12 @@ bool pingo_reply_remove(const Pingo *h, size_t index);
 bool pingo_reply_move(const Pingo *h, size_t from, size_t to);
 size_t pingo_reply_count(const Pingo *h);
 size_t pingo_reply_get(const Pingo *h, size_t index, uint8_t *out, size_t cap);
+int32_t pingo_account_made(int64_t id);
 bool pingo_deleted_should_keep(const Pingo *h, uint32_t facts);
-bool pingo_deleted_mark(const Pingo *h, int64_t peer, int32_t space, int32_t id, int32_t at, PingoKey *old);
-int32_t pingo_deleted_time(const Pingo *h, int64_t peer, int32_t space, int32_t id);
-bool pingo_deleted_forget(const Pingo *h, int64_t peer, int32_t space, int32_t id);
-void pingo_deleted_forget_peer(const Pingo *h, int64_t peer);
+bool pingo_deleted_mark(const Pingo *h, int64_t account, int64_t peer, int32_t space, int32_t id, int32_t at, PingoKey *old);
+int32_t pingo_deleted_time(const Pingo *h, int64_t account, int64_t peer, int32_t space, int32_t id);
+bool pingo_deleted_forget(const Pingo *h, int64_t account, int64_t peer, int32_t space, int32_t id);
+size_t pingo_deleted_list(const Pingo *h, int64_t account, int64_t peer, PingoKey *out, size_t cap);
 void pingo_lock_set(const Pingo *h, int64_t peer, bool on);
 bool pingo_lock_contains(const Pingo *h, int64_t peer);
 bool pingo_lock_is_locked(const Pingo *h, int64_t peer);
@@ -45,16 +54,29 @@ void pingo_tab_set_hidden(const Pingo *h, uint32_t tab, bool hidden);
 bool pingo_mark_has(const uint8_t *text, size_t len);
 size_t pingo_mark_strip(const uint8_t *text, size_t len, uint8_t *out, size_t cap);
 size_t pingo_mark_add(const uint8_t *text, size_t len, size_t limit, uint8_t *out, size_t cap);
+bool pingo_oneshot_should_keep(const Pingo *h, uint32_t facts);
+bool pingo_stories_allow_capture(const Pingo *h, uint32_t facts);
+bool pingo_protected_allow(const Pingo *h, uint32_t facts);
 
-PingoPet *pingo_pet_new(float w, float h, const float *ledges, size_t count, uint32_t seed);
-void pingo_pet_free(PingoPet *p);
-void pingo_pet_layout(PingoPet *p, float w, float h, const float *ledges, size_t count);
-void pingo_pet_enter(PingoPet *p);
-void pingo_pet_grab(PingoPet *p, float x, float y);
-void pingo_pet_drag(PingoPet *p, float x, float y);
-void pingo_pet_release(PingoPet *p, float vx, float vy);
-void pingo_pet_hop(PingoPet *p);
-PingoPetView pingo_pet_step(PingoPet *p, float dt);
+// The voices, src/voice/ffi.rs. A null voice is the one of the call that is going on.
+typedef struct PingoVoice PingoVoice;
+bool pingo_voice_needs_network(uint32_t voice);
+PingoVoice *pingo_voice_open(uint32_t voice, float higher, bool network, double rate, const float *mine);
+void pingo_voice_close(PingoVoice *h);
+void pingo_voice_push(const PingoVoice *h, const int16_t *x, size_t n);
+size_t pingo_voice_pull(const PingoVoice *h, int16_t *out, size_t cap);
+void pingo_voice_finish(const PingoVoice *h);
+void pingo_voice_flush(const PingoVoice *h);
+uint32_t pingo_voice_job(const PingoVoice *h, float *spectrum, float *noise, float *mine, float *wants, float *heard);
+void pingo_voice_drawn(const PingoVoice *h, const float *wave);
+bool pingo_voice_listened(const PingoVoice *h, const float *who);
+void pingo_voice_live_set(int32_t voice, float higher, const float *mine);
+void pingo_voice_live_network(uint32_t state);
+void pingo_voice_live_pace(uint32_t quick);
+bool pingo_voice_live_goes_on(void);
+void pingo_voice_live_filter(int16_t *x, size_t n, int32_t rate);
+uint32_t pingo_voice_live_wait(uint32_t ms);
+
 #ifdef __cplusplus
 }
 #endif

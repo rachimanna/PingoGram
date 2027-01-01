@@ -7,7 +7,7 @@ pub mod fact {
     pub const SECRET_CHAT: u32 = 2;
 }
 
-/// With the switch on, forward, save and screenshot controls stay drawn in a protected chat.
+/// With the switch on, copying, saving and screenshots work in a protected chat. Forwarding does not: the server refuses it.
 pub fn allow(enabled: bool, facts: u32) -> bool {
     enabled && facts & fact::SECRET_CHAT == 0 && facts & fact::NO_FORWARDS != 0
 }

@@ -6,8 +6,27 @@ public final class PingoChatSnow: UIView {
     private let snow = PingoSnowView(.chat)
     private var isRunning = true
 
+    static let changed = Notification.Name("PingoChatSnowChanged")
+
     public static var isOn: Bool {
-        return PingoCore.shared?.isOn(.chatSnow) == true && !UIAccessibility.isReduceMotionEnabled
+        return PingoCore.shared?.isOn(.chatSnow) == true
+    }
+
+    /// Calls back on the main thread when the switch changes and when the app is back on screen, while it is held.
+    public final class Watch: NSObject {
+        private let react: () -> Void
+
+        public init(_ react: @escaping () -> Void) {
+            self.react = react
+            super.init()
+            for name in [PingoChatSnow.changed, UIApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(self.happened), name: name, object: nil)
+            }
+        }
+
+        @objc private func happened() {
+            self.react()
+        }
     }
 
     override public init(frame: CGRect) {
@@ -16,22 +35,7 @@ public final class PingoChatSnow: UIView {
         self.accessibilityElementsHidden = true
         self.clipsToBounds = true
         self.addSubview(self.snow)
-        NotificationCenter.default.addObserver(self, selector: #selector(self.heatChanged), name: ProcessInfo.thermalStateDidChangeNotification, object: nil)
-        self.followHeat()
-    }
-
-    /// Comes on any thread.
-    @objc private func heatChanged() {
-        DispatchQueue.main.async { [weak self] in
-            self?.followHeat()
-        }
-    }
-
-    /// A hot phone gets no snow until it cools down.
-    private func followHeat() {
-        let state = ProcessInfo.processInfo.thermalState, isHot = state == .serious || state == .critical
-        self.snow.isHidden = isHot
-        self.snow.setFalling(!isHot)
+        self.snow.setFalling(true)
     }
 
     required init?(coder: NSCoder) { return nil }

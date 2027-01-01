@@ -9,6 +9,9 @@ on:
         description: "Leave as is. Goes up by itself when a build needs more than one run."
         default: "1"
         required: true
+      publish:
+        description: "false: only check that everything builds, without a release"
+        default: "true"
 
 permissions:
   contents: write
@@ -55,6 +58,10 @@ jobs:
         run: |
           git clone --depth 1 --recurse-submodules --shallow-submodules --jobs 8 \
             --branch "$(cat TELEGRAM_VERSION)" https://github.com/TelegramMessenger/Telegram-iOS.git "$SOURCE"
+          # A newer engine than the one this Telegram came with: it no longer leaves files waiting for ever after a short
+          # loss of the network.
+          git -C "$SOURCE/third-party/mtproto-engine" fetch --depth 1 origin "$(cat ENGINE_VERSION)"
+          git -C "$SOURCE/third-party/mtproto-engine" checkout -q FETCH_HEAD
           python3 overlay/apply.py "$SOURCE"
 
       - name: Choose Xcode
@@ -94,21 +101,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ATTEMPT: ${{ inputs.attempt || '1' }}
+          PUBLISH: ${{ inputs.publish || 'true' }}
         run: |
           if [ "$ATTEMPT" -ge 4 ]; then
             echo "::error::Not finished after $ATTEMPT runs"
             exit 1
           fi
-          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT + 1))
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f attempt=$((ATTEMPT + 1)) -f publish="$PUBLISH"
 
       - name: Pack
         if: steps.build.outputs.state == 'done'
         run: python3 ci/package.py "$OUTPUT/telegram/Telegram.ipa" "$OUTPUT/release" "$GITHUB_REPOSITORY" "build-$GITHUB_RUN_NUMBER"
 
       - name: Publish
-        if: steps.build.outputs.state == 'done'
+        if: steps.build.outputs.state == 'done' && inputs.publish != 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "build-$GITHUB_RUN_NUMBER" "$OUTPUT"/release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "PingoGram $GITHUB_RUN_NUMBER" --notes "Based on Telegram $(cat TELEGRAM_VERSION)."
+            --title "PingoGram $GITHUB_RUN_NUMBER" --notes-file "$OUTPUT/notes.md"

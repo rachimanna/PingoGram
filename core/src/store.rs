@@ -1,9 +1,10 @@
 //! One small file with a version and a checksum. A damaged file is reported, never half-loaded.
-use crate::{deleted::Key, tabs::HiddenTabs, State};
+use crate::{deleted::{Key, ANY_ACCOUNT}, tabs::HiddenTabs, State};
 use std::{fs, io, io::Write, path::Path};
 
 const MAGIC: &[u8; 4] = b"PNGO";
-const VERSION: u32 = 1;
+/// Files of version 1 did not say whose deleted messages they list.
+const VERSION: u32 = 2;
 
 fn checksum(b: &[u8]) -> u64 {
     b.iter().fold(0xcbf2_9ce4_8422_2325, |h, x| (h ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3))
@@ -35,12 +36,24 @@ impl<'a> Reader<'a> {
 }
 
 pub fn encode(s: &State) -> Vec<u8> {
-    let mut o = Vec::with_capacity(256 + s.deleted.len() * 20);
+    write(s, true)
+}
+
+/// Only what the user set, without the log of deleted messages: it can be long and means nothing to a new install.
+pub fn encode_settings(s: &State) -> Vec<u8> {
+    write(s, false)
+}
+
+fn write(s: &State, with_deleted: bool) -> Vec<u8> {
+    let deleted = if with_deleted { s.deleted.len() } else { 0 };
+    let mut o = Vec::with_capacity(256 + deleted * 28);
     let u = |o: &mut Vec<u8>, v: u32| o.extend_from_slice(&v.to_le_bytes());
     o.extend_from_slice(MAGIC);
-    u(&mut o, VERSION);
-    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3 | u32::from(s.session_copies) << 4 | u32::from(s.keep_oneshot) << 5 | u32::from(s.keep_stories) << 6 | u32::from(s.ignore_protected) << 7);
-    u(&mut o, s.icon);
+    // The copy of the settings has no such list, so older builds can read it too.
+    u(&mut o, if with_deleted { VERSION } else { 1 });
+    u(&mut o, u32::from(s.keep_deleted) | u32::from(s.filter_on) << 1 | u32::from(s.lock_on) << 2 | u32::from(s.chat_snow) << 3 | u32::from(s.session_copies) << 4 | u32::from(s.keep_oneshot) << 5 | u32::from(s.keep_stories) << 6 | u32::from(s.ignore_protected) << 7 | u32::from(s.chat_pet_off) << 8 | u32::from(s.verified) << 9 | u32::from(s.seal & 7) << 10 | u32::from(s.voice_on) << 13 | u32::from(s.voice & 31) << 14 | (s.voice_pitch as u32 & 31) << 19 | u32::from(s.ghost & 31) << 24 | u32::from(s.pet_snow) << 29);
+    // The level sits above the badge: files written before it have zeros there.
+    u(&mut o, s.badge & 0xffff | u32::from(s.level) << 16);
     u(&mut o, s.tabs.bits());
     for list in [s.filter.rules(), s.replies.items()] {
         u(&mut o, list.len() as u32);
@@ -53,8 +66,9 @@ pub fn encode(s: &State) -> Vec<u8> {
     for p in s.lock.chats() {
         o.extend_from_slice(&p.to_le_bytes());
     }
-    u(&mut o, s.deleted.len() as u32);
-    for (k, at) in s.deleted.iter() {
+    u(&mut o, deleted as u32);
+    for (account, k, at) in s.deleted.iter().take(deleted) {
+        o.extend_from_slice(&account.to_le_bytes());
         o.extend_from_slice(&k.peer.to_le_bytes());
         u(&mut o, k.space as u32);
         u(&mut o, k.id as u32);
@@ -71,7 +85,11 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
         return None;
     }
     let mut r = Reader(body);
-    if r.take(4)? != MAGIC || r.u32()? != VERSION {
+    if r.take(4)? != MAGIC {
+        return None;
+    }
+    let version = r.u32()?;
+    if !(1..=VERSION).contains(&version) {
         return None;
     }
     let mut s = State::default();
@@ -81,7 +99,16 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
     s.keep_oneshot = f & 32 != 0;
     s.keep_stories = f & 64 != 0;
     s.ignore_protected = f & 128 != 0;
-    s.icon = r.u32()?;
+    s.chat_pet_off = f & 256 != 0;
+    s.verified = f & 512 != 0;
+    s.pet_snow = f & 1 << 29 != 0;
+    s.ghost = (f >> 24 & 31) as u8;
+    s.seal = (f >> 10 & 7) as u8;
+    s.voice_on = f & 1 << 13 != 0;
+    s.voice = (f >> 14 & 31) as u8;
+    s.voice_pitch = ((f as i32) << 8 >> 27).clamp(-12, 12) as i8;
+    let looks = r.u32()?;
+    (s.badge, s.level) = (looks & 0xffff, (looks >> 16) as u16);
     s.tabs = HiddenTabs::from_bits(r.u32()?);
     for _ in 0..r.u32()? {
         s.filter.add(r.text()?);
@@ -93,8 +120,9 @@ pub fn decode(bytes: &[u8]) -> Option<State> {
         s.lock.set(r.i64()?, true);
     }
     for _ in 0..r.u32()? {
+        let account = if version > 1 { r.i64()? } else { ANY_ACCOUNT };
         let key = Key { peer: r.i64()?, space: r.i32()?, id: r.i32()? };
-        s.deleted.mark(key, r.i32()?);
+        s.deleted.mark(account, key, r.i32()?);
     }
     r.0.is_empty().then_some(s)
 }
