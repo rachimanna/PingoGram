@@ -1,6 +1,6 @@
 name: Build PingoGram for Mac
 
-# The libraries come from "mac-libraries", which has to be done once for a version of Telegram.
+# The libraries come from "mac-libraries", which has work only once for a version of Telegram.
 on:
   push:
     paths:
@@ -54,8 +54,15 @@ jobs:
           path: out
           retention-days: 3
 
+  libraries:
+    if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[windows]')
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/mac-libraries.yml
+
   app:
-    needs: core
+    needs: [core, libraries]
     runs-on: macos-latest
     timeout-minutes: 355
     permissions:

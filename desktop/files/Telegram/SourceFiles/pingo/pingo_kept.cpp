@@ -29,6 +29,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <array>
 #include <unordered_map>
 
 namespace PingoGram {
@@ -68,9 +69,31 @@ using Chat = base::flat_map<MsgId, Record>;
 		buffer.size() * sizeof(mtpPrime));
 }
 
-[[nodiscard]] std::optional<MTPMessage> Unpack(const QByteArray &bytes) {
+// What the server's language calls differently now, but only because something was added that old messages don't have:
+// for them the new name is enough.
+struct Renamed {
+	qint32 layer = 0; // The first one with the new name.
+	mtpTypeId was = 0;
+	mtpTypeId now = 0;
+};
+constexpr auto kRenamed = std::array{
+	Renamed{ 239, 0x7600b9d3, mtpc_message },
+	Renamed{ 239, 0x43c57c48, mtpc_documentAttributeVideo },
+	Renamed{ 239, 0x87214192, mtpc_starGiftUnique },
+};
+
+[[nodiscard]] std::optional<MTPMessage> Unpack(const Record &record) {
+	const auto &bytes = record.message;
 	auto buffer = mtpBuffer(bytes.size() / sizeof(mtpPrime));
 	memcpy(buffer.data(), bytes.constData(), buffer.size() * sizeof(mtpPrime));
+	for (const auto &renamed : kRenamed) {
+		if (record.layer < renamed.layer) {
+			ranges::replace(
+				buffer,
+				mtpPrime(renamed.was),
+				mtpPrime(renamed.now));
+		}
+	}
 	auto from = buffer.constData();
 	const auto end = from + buffer.size();
 	auto result = MTPMessage();
@@ -105,6 +128,7 @@ using Chat = base::flat_map<MsgId, Record>;
 		MTPMessageReplyHeader(),
 		MTP_int(item->date()),
 		MTP_string(text.text),
+		MTPVector<MTPTranscriptionTimestamp>(),
 		MTPMessageMedia(),
 		MTPReplyMarkup(),
 		Api::EntitiesToMTP(&item->history()->session(), text.entities),
@@ -699,7 +723,7 @@ QVector<MTPMessage> Keeper::with(
 			// It was not deleted after all.
 			continue;
 		}
-		auto message = Unpack(record.message);
+		auto message = Unpack(record);
 		if (!message) {
 			LOG(("Pingo Error: a kept message of layer %1 can't be read."
 				).arg(record.layer));

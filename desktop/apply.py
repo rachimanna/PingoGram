@@ -33,6 +33,7 @@ if (WIN32)
 elseif (APPLE)
     # As an option, not as a library: CMake would add the folder of this computer to the paths of the program.
     target_link_options(Telegram PRIVATE ${PINGO_CORE}/libpingo_core.dylib)
+    target_link_options(Telegram PRIVATE -Wl,-rpath,@executable_path/../Frameworks)
     # What nothing calls is left out, as Xcode does for a new program.
     target_link_options(Telegram PRIVATE -Wl,-dead_strip)
     add_custom_command(TARGET Telegram PRE_LINK
@@ -62,19 +63,19 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     ("Telegram/Telegram.plist", "We need access to your location so that you can send your current locations.", "Геопозиция нужна, чтобы отправить её в чат.", 1),
     ("Telegram/Telegram.plist", "We need access to Bluetooth so that you can sign in with a passkey from your phone over a QR code.", "Bluetooth нужен, чтобы войти с ключом доступа на телефоне по QR-коду.", 1),
     (SRC + "platform/mac/global_menu_mac.mm", ': u"Telegram"_q;', ': u"PingoGram"_q;', 1),
-    (SRC + "platform/mac/global_menu_mac.mm", 'addMenu(u"Telegram"_q)', 'addMenu(u"PingoGram"_q)', 1),
-    (SRC + "platform/mac/global_menu_mac.mm", 'u"About Telegram"_q', 'u"About PingoGram"_q', 1),
-    (SRC + "platform/mac/global_menu_mac.mm", 'u"Show Telegram"_q', 'u"Show PingoGram"_q', 1),
     (SRC + "platform/mac/global_menu_mac.mm", "tr::lng_mac_menu_show(tr::now)", 'tr::lng_mac_menu_show(tr::now).replace(u"Telegram"_q, u"PingoGram"_q)', 1),
+    # There is no Updater here. The program opens itself again.
+    (SRC + "platform/mac/launcher_mac.mm", """#ifdef OS_MAC_STORE
+	const auto target = Core::Cli::RestartTarget::Application;
+#else
+	const auto target = Core::Cli::RestartTarget::MacUpdater;
+#endif
+""", "	const auto target = Core::Cli::RestartTarget::Application;\n", 1),
     (SRC + "platform/mac/launcher_mac.mm", """#ifdef OS_MAC_STORE
 	// In AppStore version we don't have Updater.
 	// We just relaunch our app.
-	if (action == UpdaterLaunch::JustRelaunch) {
-""", """	// There is no Updater here. We just relaunch our app.
-	if (action == UpdaterLaunch::JustRelaunch) {
-		NSArray *again = cRestartingToSettings() ? @[@"-tosettings"] : @[];
-""", 1),
-    (SRC + "platform/mac/launcher_mac.mm", "dictionaryWithObject:[NSArray array] forKey", "dictionaryWithObject:again forKey", 1),
+	if (relaunch) {
+""", "	if (relaunch) {\n", 1),
     (SRC + "platform/mac/launcher_mac.mm", "		return true;\n	}\n#endif // OS_MAC_STORE\n", "		return true;\n	}\n", 1),
     (SRC + "platform/mac/specific_mac.mm", """@"Telegram Desktop can't start from here";""", '@"Перенесите PingoGram в «Программы»";', 1),
     (SRC + "platform/mac/specific_mac.mm", """@"macOS started this copy of Telegram Desktop "
@@ -88,11 +89,15 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     include(SRC + "data/data_session.cpp", "data/data_session.h"),
     (SRC + "data/data_session.cpp", "		if (list && i != list->end()) {\n			const auto history = i->second->history();\n", "		if (list && i != list->end()) {\n			if (PingoGram::KeepDeleted(i->second)) {\n				continue;\n			}\n			const auto history = i->second->history();\n", 1),
     (SRC + "data/data_session.cpp", "		if (const auto item = nonChannelMessage(messageId.v)) {\n			const auto history = item->history();\n			toDestroy", "		if (const auto item = nonChannelMessage(messageId.v)) {\n			if (PingoGram::KeepDeleted(item)) {\n				continue;\n			}\n			const auto history = item->history();\n			toDestroy", 1),
-    (SRC + "history/view/history_view_bottom_info.h", "			FullDate       = 0x4000,\n", "			FullDate       = 0x4000,\n			PingoDeleted   = 0x8000,\n", 1),
+    (SRC + "history/view/history_view_bottom_info.h", "			NameLine       = 0x8000,\n", "			NameLine       = 0x8000,\n			PingoDeleted   = 0x10000,\n", 1),
+    (SRC + "history/view/history_view_bottom_info.h", "		enum class Flag : uint16 {\n			Edited ", "		enum class Flag : uint32 {\n			Edited ", 1),
     include(SRC + "history/view/history_view_bottom_info.cpp", "history/view/history_view_bottom_info.h"),
-    (SRC + "history/view/history_view_bottom_info.cpp", "	if (IsAnchoredEphemeral(item)) {\n", "	if (PingoGram::DeletedAt(item)) {\n		result.flags |= Flag::PingoDeleted;\n	}\n	if (IsAnchoredEphemeral(item)) {\n", 1),
-    (SRC + "history/view/history_view_bottom_info.cpp", "	const auto date = editedPrimary\n		? FormatEditedDate(_data.date, _data.editedDate)\n		: edited + (", "	const auto deleted = (_data.flags & Data::Flag::PingoDeleted)\n		? u\"удалено \"_q\n		: QString();\n	const auto date = deleted + (editedPrimary\n		? FormatEditedDate(_data.date, _data.editedDate)\n		: edited + (", 1),
-    (SRC + "history/view/history_view_bottom_info.cpp", "		: QLocale().toString(_data.date.time(), QLocale::ShortFormat));\n	const auto afterAuthor", "		: QLocale().toString(_data.date.time(), QLocale::ShortFormat)));\n	const auto afterAuthor", 1),
+    (SRC + "history/view/history_view_bottom_info.cpp", "	if (IsAnchoredEphemeral(item)) {\n		data.flags |= Flag::Updated;\n", "	if (PingoGram::DeletedAt(item)) {\n		data.flags |= Flag::PingoDeleted;\n	}\n	if (IsAnchoredEphemeral(item)) {\n		data.flags |= Flag::Updated;\n", 1),
+    (SRC + "history/view/history_view_bottom_info.cpp", "	const auto date = dateText(_compactDate);\n", """	const auto deleted = (_data.flags & Data::Flag::PingoDeleted)
+		? u"удалено "_q
+		: QString();
+	const auto date = deleted + dateText(_compactDate);
+""", 1),
 
     # --- Ghost mode: what the server is not told. Chats and stories still count as read on this computer.
     include(SRC + "api/api_updates.cpp", "api/api_updates.h"),
@@ -155,7 +160,7 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     # --- The word filter.
     include(SRC + "history/view/history_view_element.cpp", "history/view/history_view_element.h"),
     (SRC + "history/view/history_view_element.h", "	mutable Flags _flags = Flag(0);\n", "	mutable Flags _flags = Flag(0);\n	mutable uint32 _pingoHidden = 0;\n", 1),
-    (SRC + "history/view/history_view_element.cpp", "	return isHiddenByGroup();\n", "	return isHiddenByGroup() || PingoGram::Hides(_data, _pingoHidden);\n", 1),
+    (SRC + "history/view/history_view_element.cpp", "	return isHiddenByGroup() || PendingRemoval(data());\n", "	return isHiddenByGroup()\n		|| PendingRemoval(data())\n		|| PingoGram::Hides(_data, _pingoHidden);\n", 1),
     (SRC + "history/view/history_view_element.h", "	[[nodiscard]] virtual bool isHidden() const;\n", "	[[nodiscard]] virtual bool isHidden() const;\n	[[nodiscard]] bool pingoFilterChanges() const;\n", 1),
     (SRC + "history/view/history_view_element.cpp", "bool Element::isHidden() const {\n", "bool Element::pingoFilterChanges() const {\n	const auto was = ((_pingoHidden & 1) != 0);\n	return PingoGram::Hides(_data, _pingoHidden) != was;\n}\n\nbool Element::isHidden() const {\n", 1),
     (SRC + "history/view/history_view_element.cpp", "void Element::itemTextUpdated() {\n", "void Element::itemTextUpdated() {\n	_pingoHidden = 0;\n", 1),
@@ -229,7 +234,7 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     include(SRC + "history/view/history_view_chat_section.cpp", "history/view/history_view_chat_section.h", SHOW),
     (SRC + "history/view/history_view_chat_section.cpp", "	_scroll->show();\n	_scroll->setOverscrollBg(", "	_scroll->show();\n	PingoGram::AddChatPet(_scroll.get());\n	_scroll->setOverscrollBg(", 1),
     (SRC + "history/view/history_view_chat_section.cpp", "void ChatWidget::orderWidgets() {\n", "void ChatWidget::orderWidgets() {\n	PingoGram::RaiseChatPet(this);\n", 1),
-    (SRC + "history/view/history_view_chat_section.cpp", "	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);\n\n	const auto bar", "	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);\n	{\n		auto p = QPainter(this);\n		PingoGram::PaintChatSnow(p, this, bg);\n	}\n\n	const auto bar", 1),
+    (SRC + "history/view/history_view_chat_section.cpp", "	paintChatBackground(this, _theme.get(), bg);\n\n	const auto bar", "	paintChatBackground(this, _theme.get(), bg);\n	{\n		auto p = QPainter(this);\n		PingoGram::PaintChatSnow(p, this, bg);\n	}\n\n	const auto bar", 1),
 
     # --- Major, Hold and PingoGram in place of the check beside the user's own name.
     include(SRC + "ui/unread_badge.cpp", "ui/unread_badge.h"),
@@ -240,7 +245,7 @@ set_source_files_properties(${src_loc}/pingo/pingo_update.cpp PROPERTIES COMPILE
     (SRC + "info/profile/info_profile_badge.cpp", "	return BadgeValue(peer) | rpl::map([=](BadgeType badge) {\n		if (badge != BadgeType::Verified) {\n			badge = BadgeType::None;\n		}\n		return Badge::Content{ badge };\n", "	return rpl::combine(\n		BadgeValue(peer),\n		rpl::single(rpl::empty) | rpl::then(PingoGram::Changes())\n	) | rpl::map([=](BadgeType badge, rpl::empty_value) {\n		if (badge != BadgeType::Verified) {\n			badge = BadgeType::None;\n		}\n		const auto seal = PingoGram::SealOf(peer);\n		return Badge::Content{\n			.badge = badge,\n			.pingoSeal = (seal && badge == BadgeType::Verified)\n				? int(*seal)\n				: -1,\n		};\n", 1),
     include(SRC + "info/profile/info_profile_actions.cpp", "info/profile/info_profile_actions.h", INCLUDE + SHOW),
     (SRC + "info/profile/info_profile_actions.cpp", "		_blocks.add(makePersonalChannel(user));\n		_blocks.addSeparator();\n", "		_blocks.add(PingoGram::MakeAccountCard(_blocks.layout(), user));\n		_blocks.addSeparator();\n		_blocks.add(makePersonalChannel(user));\n		_blocks.addSeparator();\n", 1),
-    (SRC + "info/profile/info_profile_actions.cpp", "		_blocks.add(makeAddAsContact(user));\n		addBotVerify();\n", "		_blocks.add(makeAddAsContact(user));\n		addBotVerify();\n		if (user->isSelf()) {\n			const auto note = [=] {\n				return rpl::single(\n					rpl::empty\n				) | rpl::then(PingoGram::Changes()) | rpl::map([=] {\n					return PingoGram::SealNote(user);\n				});\n			};\n			_blocks.addNote({\n				.text = note() | rpl::map([](const QString &text) {\n					return TextWithEntities{ text };\n				}),\n				.shown = note() | rpl::map([](const QString &text) {\n					return !text.isEmpty();\n				}) | rpl::distinct_until_changed(),\n			});\n		}\n", 1),
+    (SRC + "info/profile/info_profile_actions.cpp", "		_blocks.add(makeAddAsContact(user));\n		if (user->isBot() && !_topic && !_sublist) {\n			AddAgentBotSections(_blocks, _controller, user);\n		}\n		addBotVerify();\n", "		_blocks.add(makeAddAsContact(user));\n		if (user->isBot() && !_topic && !_sublist) {\n			AddAgentBotSections(_blocks, _controller, user);\n		}\n		addBotVerify();\n		if (user->isSelf()) {\n			const auto note = [=] {\n				return rpl::single(\n					rpl::empty\n				) | rpl::then(PingoGram::Changes()) | rpl::map([=] {\n					return PingoGram::SealNote(user);\n				});\n			};\n			_blocks.addNote({\n				.text = note() | rpl::map([](const QString &text) {\n					return TextWithEntities{ text };\n				}),\n				.shown = note() | rpl::map([](const QString &text) {\n					return !text.isEmpty();\n				}) | rpl::distinct_until_changed(),\n			});\n		}\n", 1),
 
     # --- Chats under a password.
     include(SRC + "mainwidget.cpp", "mainwidget.h", LOCK + UPDATE),

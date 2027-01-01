@@ -75,7 +75,10 @@ jobs:
             C:\TBuild\Libraries
             C:\TBuild\ThirdParty
           key: ${{ steps.key.outputs.key }}
-          restore-keys: ${{ steps.key.outputs.key }}-part-
+          # Those of the version before, if there are none: only what differs is built again.
+          restore-keys: |
+            ${{ steps.key.outputs.key }}-part-
+            win-libs-
 
       - name: Free disk space
         if: steps.cache.outputs.cache-hit != 'true'

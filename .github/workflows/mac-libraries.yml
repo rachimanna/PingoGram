@@ -1,18 +1,15 @@
 name: mac-libraries
 
 # What Telegram Desktop is made of on a Mac, for both kinds of processors. Takes hours, but only once for a version of
-# Telegram: "mac" takes the result from the cache. If one run is not enough, run the failed job again: it goes on.
+# Telegram: "mac" calls this first and takes the result from the cache. If one run is not enough, run the failed job
+# again: it goes on.
 on:
-  push:
-    paths:
-      - desktop/TELEGRAM_VERSION
-      - .github/workflows/mac-libraries.yml
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency: mac-libraries
+  actions: write
 
 env:
   ROOT: /Users/runner/TBuild
@@ -40,7 +37,20 @@ jobs:
             /Users/runner/TBuild/Libraries
             /Users/runner/TBuild/ThirdParty
           key: ${{ steps.key.outputs.key }}
-          restore-keys: ${{ steps.key.outputs.key }}-part-
+          lookup-only: true
+
+      # Those of the version before, if nothing of this one is ready: only what differs is built again.
+      - name: Take what there is
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /Users/runner/TBuild/Libraries
+            /Users/runner/TBuild/ThirdParty
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ steps.key.outputs.key }}-part-
+            mac-libs-
 
       - name: Free disk space
         if: steps.cache.outputs.cache-hit != 'true'
@@ -91,6 +101,16 @@ jobs:
             /Users/runner/TBuild/Libraries
             /Users/runner/TBuild/ThirdParty
           key: ${{ steps.key.outputs.key }}
+
+      # There is room for one version only: the others would push out what the builds need.
+      - name: Drop those of other versions
+        if: steps.prepare.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=mac-libs-&per_page=100" --jq '.actions_caches[] | select(.key != "${{ steps.key.outputs.key }}") | .id' | while read -r id; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
+          done
 
       - name: Keep the part that is ready
         if: steps.prepare.outcome == 'failure'
